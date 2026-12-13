@@ -1,0 +1,194 @@
+rules_version = '2';
+
+// =============================================================================
+// Cloud Alert Hub - Firestore Security Rules
+// =============================================================================
+//
+// Architecture & Access Model:
+//   - The React frontend communicates exclusively with the .NET 8 backend API
+//     (REST + SignalR). No Firebase Client SDK is used in the frontend.
+//   - All Firestore reads and writes are performed server-side by the .NET 8
+//     backend using the Google.Cloud.Firestore SDK (service account / Admin
+//     privileges), which bypasses client-side Security Rules.
+//   - Therefore, ALL direct client-side access (authenticated or
+//     unauthenticated) to every collection and subcollection MUST be denied.
+//
+// Assumed Collections (Server-Managed Only):
+//   Identity & Tenancy:
+//     - users                       (user accounts, roles, credentials/PII)
+//     - refreshTokens               (JWT refresh token records)
+//     - tenants                     (tenant organizations)
+//     - tenantSettings              (per-tenant configuration)
+//     - tenantStatusPageSettings    (public/tenant status page configuration)
+//     - customers                   (tenant customer records)
+//     - customerCloudProviders      (customer-to-cloud-provider mappings)
+//
+//   Monitoring & Alerting:
+//     - monitors                    (endpoint/service monitor definitions)
+//     - monitorLogs                 (monitor execution & check logs)
+//     - alertRules                  (alert evaluation rules)
+//     - alertHistories              (triggered alert history records)
+//     - automationRules             (automated remediation/routing rules)
+//     - notificationChannelConfigs  (webhook, email, Slack, Teams configs)
+//     - userAlertPreferences        (per-user alert subscription preferences)
+//     - userNotifications           (per-user notification inbox items)
+//
+//   Cloud Status & Incidents:
+//     - cloudProviders              (cloud provider catalog & metadata)
+//     - cloudIncidents              (ingested cloud provider incidents)
+//     - cloudIncidentCorrelations   (incident correlation mappings)
+//     - cloudIncidentEvents         (incident timeline events)
+//     - cloudIncidentGroups         (grouped/clustered incidents)
+//     - cloudIncidentImpacts        (tenant/customer impact assessments)
+//     - cloudAlertSubscriptions     (cloud incident alert subscriptions)
+//     - cloudProviderUptimeSnapshots(historical provider uptime snapshots)
+//     - cloudStatusEventLogs        (raw/processed cloud status event logs)
+//
+//   Dependencies, SLAs & Integrations:
+//     - serviceDependencies         (service dependency graph edges/nodes)
+//     - slaDefinitions              (SLA targets & thresholds)
+//     - slaReports                  (generated SLA compliance reports)
+//     - microsoftIntegrations       (Microsoft/Azure/Teams OAuth & configs)
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Identity & Tenancy Collections (Backend Admin SDK Only)
+    // -------------------------------------------------------------------------
+
+    match /users/{userId} {
+      allow read, write: if false;
+    }
+
+    match /refreshTokens/{tokenId} {
+      allow read, write: if false;
+    }
+
+    match /tenants/{tenantId} {
+      allow read, write: if false;
+    }
+
+    match /tenantSettings/{settingId} {
+      allow read, write: if false;
+    }
+
+    match /tenantStatusPageSettings/{settingId} {
+      allow read, write: if false;
+    }
+
+    match /customers/{customerId} {
+      allow read, write: if false;
+    }
+
+    match /customerCloudProviders/{mappingId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Monitoring & Alerting Collections (Backend Admin SDK Only)
+    // -------------------------------------------------------------------------
+
+    match /monitors/{monitorId} {
+      allow read, write: if false;
+    }
+
+    match /monitorLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    match /alertRules/{ruleId} {
+      allow read, write: if false;
+    }
+
+    match /alertHistories/{historyId} {
+      allow read, write: if false;
+    }
+
+    match /automationRules/{ruleId} {
+      allow read, write: if false;
+    }
+
+    match /notificationChannelConfigs/{configId} {
+      allow read, write: if false;
+    }
+
+    match /userAlertPreferences/{prefId} {
+      allow read, write: if false;
+    }
+
+    match /userNotifications/{notificationId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Cloud Status & Incident Collections (Backend Admin SDK Only)
+    // -------------------------------------------------------------------------
+
+    match /cloudProviders/{providerId} {
+      allow read, write: if false;
+    }
+
+    match /cloudIncidents/{incidentId} {
+      allow read, write: if false;
+    }
+
+    match /cloudIncidentCorrelations/{correlationId} {
+      allow read, write: if false;
+    }
+
+    match /cloudIncidentEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /cloudIncidentGroups/{groupId} {
+      allow read, write: if false;
+    }
+
+    match /cloudIncidentImpacts/{impactId} {
+      allow read, write: if false;
+    }
+
+    match /cloudAlertSubscriptions/{subscriptionId} {
+      allow read, write: if false;
+    }
+
+    match /cloudProviderUptimeSnapshots/{snapshotId} {
+      allow read, write: if false;
+    }
+
+    match /cloudStatusEventLogs/{logId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Dependencies, SLAs & Integrations Collections (Backend Admin SDK Only)
+    // -------------------------------------------------------------------------
+
+    match /serviceDependencies/{dependencyId} {
+      allow read, write: if false;
+    }
+
+    match /slaDefinitions/{slaId} {
+      allow read, write: if false;
+    }
+
+    match /slaReports/{reportId} {
+      allow read, write: if false;
+    }
+
+    match /microsoftIntegrations/{integrationId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Default-Deny Catch-All (Blocks all other paths and subcollections)
+    // -------------------------------------------------------------------------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

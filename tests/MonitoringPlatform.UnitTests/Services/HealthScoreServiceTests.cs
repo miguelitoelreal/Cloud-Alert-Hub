@@ -1,25 +1,26 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
-using MonitoringPlatform.UnitTests.TestHelpers;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 using Xunit;
 
 namespace MonitoringPlatform.UnitTests.Services;
 
 public class HealthScoreServiceTests
 {
+    private static FirestoreStore CreateStore() =>
+        new(Options.Create(new FirebaseOptions()), NullLogger<FirestoreStore>.Instance);
+
     [Fact]
     public async Task CalculateTenantScoreAsync_NoMonitors_Returns100()
     {
-        using var dbFactory = new SqliteTestDbContextFactory();
-        await using var context = dbFactory.CreateDbContext();
+        var store = CreateStore();
         var now = DateTime.UtcNow;
         var tenantId = Guid.NewGuid();
-        context.Tenants.Add(new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
-        await context.SaveChangesAsync();
+        await store.UpsertAsync(FirestoreCollections.Tenants, tenantId.ToString(), new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
 
-        var service = new HealthScoreService(context);
+        var service = new HealthScoreService(store);
         var score = await service.CalculateTenantScoreAsync(tenantId);
 
         Assert.Equal(100m, score);
@@ -28,14 +29,14 @@ public class HealthScoreServiceTests
     [Fact]
     public async Task CalculateTenantScoreAsync_AllOnline_ReturnsHighScore()
     {
-        using var dbFactory = new SqliteTestDbContextFactory();
-        await using var context = dbFactory.CreateDbContext();
+        var store = CreateStore();
         var now = DateTime.UtcNow;
         var tenantId = Guid.NewGuid();
-        context.Tenants.Add(new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
-        context.Monitors.Add(new MonitoringPlatform.Domain.Entities.Monitor
+        var monitorId = Guid.NewGuid();
+        await store.UpsertAsync(FirestoreCollections.Tenants, tenantId.ToString(), new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
+        await store.UpsertAsync(FirestoreCollections.Monitors, monitorId.ToString(), new MonitoringPlatform.Domain.Entities.Monitor
         {
-            Id = Guid.NewGuid(),
+            Id = monitorId,
             TenantId = tenantId,
             Name = "API",
             Url = "https://api.example.com",
@@ -44,9 +45,8 @@ public class HealthScoreServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        await context.SaveChangesAsync();
 
-        var service = new HealthScoreService(context);
+        var service = new HealthScoreService(store);
         var score = await service.CalculateTenantScoreAsync(tenantId);
 
         Assert.True(score > 80m);
@@ -55,14 +55,14 @@ public class HealthScoreServiceTests
     [Fact]
     public async Task CalculateTenantScoreAsync_OfflineMonitor_ReducesScore()
     {
-        using var dbFactory = new SqliteTestDbContextFactory();
-        await using var context = dbFactory.CreateDbContext();
+        var store = CreateStore();
         var now = DateTime.UtcNow;
         var tenantId = Guid.NewGuid();
-        context.Tenants.Add(new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
-        context.Monitors.Add(new MonitoringPlatform.Domain.Entities.Monitor
+        var monitorId = Guid.NewGuid();
+        await store.UpsertAsync(FirestoreCollections.Tenants, tenantId.ToString(), new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
+        await store.UpsertAsync(FirestoreCollections.Monitors, monitorId.ToString(), new MonitoringPlatform.Domain.Entities.Monitor
         {
-            Id = Guid.NewGuid(),
+            Id = monitorId,
             TenantId = tenantId,
             Name = "API",
             Url = "https://api.example.com",
@@ -71,9 +71,8 @@ public class HealthScoreServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        await context.SaveChangesAsync();
 
-        var service = new HealthScoreService(context);
+        var service = new HealthScoreService(store);
         var score = await service.CalculateTenantScoreAsync(tenantId);
 
         Assert.True(score < 100m);

@@ -4,14 +4,39 @@
 /* stylelint-disable-next-line at-rule-no-unknown */
 @custom-variant dark (&:where(.dark, .dark *));
 
-body {
-  margin: 0;
+@layer base {
+  html {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: #fafafa;
+    color: #09090b;
+  }
+
+  .dark body {
+    background-color: #09090b;
+    color: #fafafa;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes slide-in {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -20,7 +45,7 @@ body {
 }
 
 .animate-slide-in {
-  animation: slide-in 0.35s ease-out;
+  animation: slide-in 0.2s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @keyframes toast-in {
@@ -35,12 +60,16 @@ body {
 }
 
 .animate-toast-in {
-  animation: toast-in 0.3s ease-out;
+  animation: toast-in 0.22s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @keyframes toast-progress {
-  from { width: 100%; }
-  to { width: 0%; }
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0%;
+  }
 }
 
 .animate-toast-progress {

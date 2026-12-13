@@ -1,13 +1,11 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
 
 namespace MonitoringPlatform.Infrastructure.CloudStatus
 {
@@ -20,7 +18,6 @@ namespace MonitoringPlatform.Infrastructure.CloudStatus
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly MicrosoftGraphOptions _options;
         private readonly ILogger<MicrosoftGraphCloudStatusSourceAdapter> _logger;
-        private readonly AppDbContext _context;
 
         private string _effectiveTenantId = string.Empty;
         private string _effectiveClientId = string.Empty;
@@ -29,13 +26,11 @@ namespace MonitoringPlatform.Infrastructure.CloudStatus
         public MicrosoftGraphCloudStatusSourceAdapter(
             IHttpClientFactory httpClientFactory,
             IOptions<MicrosoftGraphOptions> options,
-            ILogger<MicrosoftGraphCloudStatusSourceAdapter> logger,
-            AppDbContext context)
+            ILogger<MicrosoftGraphCloudStatusSourceAdapter> logger)
         {
             _httpClientFactory = httpClientFactory;
             _options = options.Value;
             _logger = logger;
-            _context = context;
         }
 
         public bool CanHandle(CloudStatusSourceType sourceType) => sourceType == CloudStatusSourceType.MicrosoftGraphServiceHealth;
@@ -135,21 +130,7 @@ namespace MonitoringPlatform.Infrastructure.CloudStatus
                 return true;
             }
 
-            var integration = _context.MicrosoftIntegrations
-                .AsNoTracking()
-                .FirstOrDefault(x => x.TenantId == tenantId && x.IsActive);
-
-            if (integration != null
-                && !string.IsNullOrWhiteSpace(integration.MicrosoftTenantId)
-                && !string.IsNullOrWhiteSpace(integration.ClientId)
-                && !string.IsNullOrWhiteSpace(integration.ClientSecret))
-            {
-                _effectiveTenantId = integration.MicrosoftTenantId;
-                _effectiveClientId = integration.ClientId;
-                _effectiveClientSecret = integration.ClientSecret;
-                return true;
-            }
-
+            // TODO: Load tenant Microsoft integration from Firestore when implemented.
             _logger.LogInformation(
                 "Microsoft Graph Service Health no está configurado para tenant {TenantId}. Se omitirá la sincronización.",
                 tenantId);

@@ -8,6 +8,7 @@ import { PageLoader } from "../components/PageLoader";
 import { CloudStatusPage } from "../pages/CloudStatusPage";
 import { DashboardPage } from "../pages/DashboardPage";
 import { LandingPage } from "../pages/LandingPage";
+import { PublicStatusPage } from "../pages/PublicStatusPage";
 import { LoginPage } from "../pages/LoginPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { RegisterPage } from "../pages/RegisterPage";
@@ -37,6 +38,10 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: <LandingPage />,
+      },
+      {
+        path: "/status/:slug",
+        element: <PublicStatusPage />,
       },
     ],
   },

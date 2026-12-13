@@ -1,11 +1,9 @@
 using System.Net;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Infrastructure.CloudStatus;
-using MonitoringPlatform.Infrastructure.Persistence;
 
 namespace MonitoringPlatform.UnitTests.Services;
 
@@ -20,8 +18,7 @@ public class MicrosoftGraphCloudStatusSourceAdapterTests
             {
                 Enabled = true,
             }),
-            NullLogger<MicrosoftGraphCloudStatusSourceAdapter>.Instance,
-            CreateEmptyContext());
+            NullLogger<MicrosoftGraphCloudStatusSourceAdapter>.Instance);
 
         var provider = new CloudProviderIngestionTargetDto
         {
@@ -35,8 +32,8 @@ public class MicrosoftGraphCloudStatusSourceAdapterTests
             IsEnabled = true,
         };
 
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => adapter.GetIncidentsAsync(provider, CancellationToken.None));
-        Assert.Contains("deshabilitado", ex.Message, StringComparison.OrdinalIgnoreCase);
+        var incidents = await adapter.GetIncidentsAsync(provider, CancellationToken.None);
+        Assert.Empty(incidents);
     }
 
     [Fact]
@@ -206,19 +203,7 @@ public class MicrosoftGraphCloudStatusSourceAdapterTests
                 ClientId = "client-id",
                 ClientSecret = "client-secret",
             }),
-            NullLogger<MicrosoftGraphCloudStatusSourceAdapter>.Instance,
-            CreateEmptyContext());
-    }
-
-    private static AppDbContext CreateEmptyContext()
-    {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite("DataSource=:memory:")
-            .Options;
-        var context = new AppDbContext(options);
-        context.Database.OpenConnection();
-        context.Database.EnsureCreated();
-        return context;
+            NullLogger<MicrosoftGraphCloudStatusSourceAdapter>.Instance);
     }
 
     private sealed class StubHttpClientFactory : IHttpClientFactory

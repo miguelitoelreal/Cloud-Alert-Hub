@@ -1,142 +1,99 @@
-# MonitoringPlatform
+# Cloud Alert Hub
 
-Plataforma SaaS de monitoreo de servicios en tiempo real. Permite a los usuarios registrar endpoints HTTP y feeds RSS, monitorear su disponibilidad con intervalos configurables, recibir actualizaciones en vivo mediante SignalR, consultar información WHOIS y certificados SSL de dominios, y visualizar todo desde un dashboard moderno con tema oscuro.
+[English](./README.md) | [Español](./README.es.md)
 
----
+> **Unified cloud provider status intelligence, incident correlation, and real-time service monitoring.**
 
-## ¿Qué hace esta plataforma?
+[![CI](https://github.com/miguelitoelreal/Cloud-Alert-Hub/actions/workflows/ci.yml/badge.svg)](https://github.com/miguelitoelreal/Cloud-Alert-Hub/actions/workflows/ci.yml)
+[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download/dotnet/8.0)
+[![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Firestore](https://img.shields.io/badge/Firebase-Firestore-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/docs/firestore)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 
-- **Monitoreo de servicios:** Registra URLs (HTTP/HTTPS) y feeds RSS. La plataforma verifica periódicamente si responden correctamente.
-- **Dashboard en tiempo real:** Usa SignalR para enviar actualizaciones instantáneas del estado de cada monitor sin necesidad de refrescar la página.
-- **Información de red:** Consulta WHOIS y certificados SSL de los dominios agregados para tener contexto completo de cada servicio.
-- **Aislamiento multi-usuario:** Cada usuario registrado tiene su propio *tenant*, por lo que sus monitores y datos son completamente privados y aislados de otros usuarios.
-- **Base de datos flexible:** Intenta conectarse a PostgreSQL local; si no está disponible, crea automáticamente una base de datos SQLite local para desarrollo inmediato.
-
----
-
-## Arquitectura
-
-El proyecto sigue **Clean Architecture** con separación en 4 capas:
-
-| Capa | Responsabilidad |
-|------|-----------------|
-| **Domain** | Entidades puras, reglas de negocio, sin dependencias externas. |
-| **Application** | Casos de uso, lógica de aplicación, DTOs, interfaces de repositorios y servicios. |
-| **Infrastructure** | Implementación de acceso a datos (EF Core), repositorios concretos, servicios externos. |
-| **API** | Controladores HTTP, configuración DI, middlewares, SignalR Hubs. |
-
-Esta separación garantiza que el dominio y la lógica de aplicación no dependan de frameworks ni de tecnologías de infraestructura.
+Cloud Alert Hub aggregates third-party cloud provider status feeds, correlates active incidents against your monitored endpoints, calculates service health scores, and streams live updates to a dark-themed dashboard via SignalR.
 
 ---
 
-## Stack Tecnológico
+## Why Cloud Alert Hub?
 
-- **Backend:** .NET 8, ASP.NET Core Web API, Entity Framework Core, SignalR, JWT Authentication
-- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, Axios
-- **Base de datos:** PostgreSQL (Npgsql) / SQLite (fallback automático para desarrollo local)
-- **Testing:** xUnit (unit tests e integration tests)
+Most uptime monitors only tell you *that* an endpoint is down. Cloud Alert Hub connects the dots between **your infrastructure** and **upstream cloud outages** so your team knows *why* it happened and *who* is affected:
+
+- **Cloud Status Aggregation & Correlation:** Ingests status events (including Microsoft Graph cloud status integrations), groups related incidents, and assesses downstream impact on your services.
+- **Real-Time Dashboard (SignalR):** Live status updates, interactive geographic maps, uptime analytics, and exportable reports without page reloads.
+- **Endpoint, RSS & Network Monitoring:** Track HTTP/HTTPS endpoints and RSS feeds with configurable intervals, plus built-in WHOIS and SSL certificate inspection.
+- **Health Scores & Automated Alerting:** Continuous health score calculation, SLA tracking, alert rules, summary digests, and native webhook formatting for **Slack, Discord, Microsoft Teams, and Telegram**.
+- **Public Status & Embeddable SVG Badge:** Shareable JSON status (`/api/public/status/{slug}`) and live SVG badge (`/api/public/status/{slug}/badge.svg`) for any workspace.
+- **Custom Cloud Providers:** Add any Statuspage API, RSS, Atom, or JSON status feed directly from the UI.
+- **Multi-Tenant Isolation:** Tenant-scoped monitors, preferences, and dashboards backed by Cloud Firestore and JWT authentication.
 
 ---
 
-## Estructura de Carpetas
+## Architecture
 
+The backend follows **Clean Architecture** with four decoupled layers, paired with a React + TypeScript SPA:
+
+| Layer | Responsibility |
+|-------|----------------|
+| `MonitoringPlatform.Domain` | Core entities and domain rules with zero external dependencies. |
+| `MonitoringPlatform.Application` | Use cases, DTOs, service interfaces, and repository contracts. |
+| `MonitoringPlatform.Infrastructure` | Cloud Firestore persistence (`Google.Cloud.Firestore`, `FirebaseAdmin`) and external cloud status adapters. |
+| `MonitoringPlatform.API` | ASP.NET Core Web API controllers, JWT auth, SignalR hubs, Redis caching, and background workers. |
+| `frontend/` | React 18 + Vite + Tailwind CSS v4 SPA with Recharts, `react-simple-maps`, and SignalR client. |
+
+---
+
+## Tech Stack
+
+- **Backend:** .NET 8, ASP.NET Core Web API, SignalR, JWT Bearer Authentication, Swashbuckle (Swagger)
+- **Database & Cache:** Google Cloud Firestore (`FirebaseAdmin`), Redis (`StackExchange.Redis`)
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS v4, Recharts, `react-simple-maps`, Axios, `@microsoft/signalr`
+- **Testing:** xUnit (Unit & Integration Tests), Vitest + React Testing Library
+
+---
+
+## Quick Start
+
+### Option 1: Docker Compose (Recommended)
+
+Run the full application in a single command:
+
+```bash
+git clone https://github.com/miguelitoelreal/Cloud-Alert-Hub.git
+cd Cloud-Alert-Hub
+docker compose up --build
 ```
-/
-├── src/
-│   ├── MonitoringPlatform.API/                # Controladores, Hubs, DI, Program.cs
-│   ├── MonitoringPlatform.Application/          # DTOs, interfaces, servicios de aplicación
-│   ├── MonitoringPlatform.Domain/               # Entidades de dominio puro
-│   └── MonitoringPlatform.Infrastructure/       # EF Core, repositorios, DbContext
-├── frontend/                                    # React SPA (Vite + TypeScript)
-├── tests/
-│   ├── MonitoringPlatform.UnitTests/
-│   └── MonitoringPlatform.IntegrationTests/
-├── MonitoringPlatform.sln
-└── README.md
-```
+
+The full app (dashboard + API) will be available at `http://localhost:8080` in **zero-config Demo Mode** (in-memory store, no Firebase credentials required).
+
+Sign in with the pre-seeded demo account:
+- **Email:** `demo@cloudalerthub.dev`
+- **Password:** `Demo1234!`
+
+> **Note:** Set `JWT_SECRET` in your environment before running in production (see [docker-compose.yml](./docker-compose.yml)).
 
 ---
 
-## Requisitos
+### Option 2: Local Development
+
+#### Prerequisites
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 - [Node.js 18+](https://nodejs.org/)
-- (Opcional) PostgreSQL local
+- A Firebase / Google Cloud Firestore project (see [DEPLOY.md](./DEPLOY.md) and [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for environment setup)
 
----
-
-## Instalación de Dependencias
-
-### Backend (.NET)
-
-Las dependencias se gestionan automáticamente con NuGet. Al compilar se restauran solas:
-
-```bash
-dotnet restore MonitoringPlatform.sln
-```
-
-O directamente al compilar:
-
-```bash
-dotnet build MonitoringPlatform.sln
-```
-
-Los paquetes principales están definidos en los archivos `.csproj` de cada proyecto:
-
-- `MonitoringPlatform.API.csproj` — ASP.NET Core, SignalR, Swagger, JWT
-- `MonitoringPlatform.Application.csproj` — AutoMapper, FluentValidation
-- `MonitoringPlatform.Infrastructure.csproj` — EF Core (PostgreSQL + SQLite)
-
-### Frontend (Node.js)
-
-```bash
-cd frontend
-npm install
-```
-
-Las dependencias principales están en `frontend/package.json`:
-
-- **Framework:** React 19 + TypeScript
-- **Build tool:** Vite
-- **Styling:** Tailwind CSS
-- **HTTP client:** Axios
-- **Real-time:** @microsoft/signalr
-- **Icons:** lucide-react
-- **Routing:** react-router-dom
-
----
-
-## Configuración Rápida
-
-### 1. Clonar el repositorio
-
-```bash
-git clone <repo-url>
-cd MonitoringPlatform
-```
-
-### 2. Configurar el backend
-
-Copia el archivo de ejemplo y completa tus credenciales locales:
+#### 1. Backend (.NET 8 API)
 
 ```bash
 cp src/MonitoringPlatform.API/appsettings.Development.json.example src/MonitoringPlatform.API/appsettings.Development.json
-```
-
-Edita `src/MonitoringPlatform.API/appsettings.Development.json` con tu cadena de conexión. Si no tienes PostgreSQL instalado, la aplicación creará automáticamente una base de datos SQLite local.
-
-### 3. Levantar el backend
-
-```bash
+dotnet restore MonitoringPlatform.sln
 cd src/MonitoringPlatform.API
 dotnet run
 ```
 
-La API estará disponible en `http://localhost:5000`.
+#### 2. Frontend (React + Vite)
 
-### 4. Levantar el frontend
-
-En otra terminal:
+In a separate terminal:
 
 ```bash
 cd frontend
@@ -144,43 +101,48 @@ npm install
 npm run dev
 ```
 
-El frontend estará disponible en `http://localhost:5173`.
+---
+
+## Running Tests
+
+**Backend (.NET):**
+
+```bash
+dotnet test MonitoringPlatform.sln
+```
+
+**Frontend (Vitest):**
+
+```bash
+cd frontend
+npm test
+```
 
 ---
 
-## Fallback Automático a SQLite
+## Repository Structure
 
-Si la conexión a PostgreSQL falla al iniciar, la aplicación detecta la ausencia de conexión y crea automáticamente una base de datos SQLite local (`monitoringplatform.db`), permitiendo que la plataforma funcione sin configurar una base de datos externa.
-
----
-
-## Configuración de Entornos
-
-| Archivo | Propósito |
-|---------|-----------|
-| `appsettings.json` | Configuración por defecto (compartida, versionada) |
-| `appsettings.Development.json` | Configuración local de desarrollo (ignorada por Git) |
-| `appsettings.Development.json.example` | Plantilla para nuevos desarrolladores |
-
-### Variables de autenticación
-
-El backend usa JWT + refresh tokens.
-
-- `Jwt:Secret`: clave secreta larga para firmar access tokens.
-- `Jwt:Issuer`: issuer del token.
-- `Jwt:Audience`: audience esperado por la API.
-- `Jwt:ExpirationMinutes`: expiración del access token en minutos.
-- `Jwt:RefreshTokenExpirationDays`: expiración del refresh token en días.
+```text
+Cloud-Alert-Hub/
+├── src/
+│   ├── MonitoringPlatform.API/            # Controllers, SignalR hubs, background services, Program.cs
+│   ├── MonitoringPlatform.Application/    # Application services, DTOs, interfaces
+│   ├── MonitoringPlatform.Domain/         # Pure domain entities and enums
+│   └── MonitoringPlatform.Infrastructure/ # Firestore repositories & cloud status adapters
+├── frontend/                              # React 18 + TypeScript + Vite SPA
+├── tests/
+│   ├── MonitoringPlatform.UnitTests/      # xUnit unit tests
+│   └── MonitoringPlatform.IntegrationTests/
+├── docker-compose.yml
+├── Dockerfile
+├── firebase.json
+├── firestore.rules
+└── MonitoringPlatform.sln
+```
 
 ---
 
-## Buenas Prácticas
+## Documentation
 
-- No mezclar lógica de negocio en la capa API.
-- Usar DTOs y servicios de aplicación para exponer datos.
-- Mantener las entidades de dominio puras y sin dependencias externas.
-- Usar Dependency Injection para todos los servicios y repositorios.
-
----
-
-**Listo para escalar y agregar funcionalidades!**
+- [Deployment Guide](./DEPLOY.md)
+- [Troubleshooting](./TROUBLESHOOTING.md)

@@ -62,7 +62,12 @@ describe("apiClient JWT interceptors", () => {
   it("agrega Authorization Bearer desde la sesión almacenada", () => {
     setStoredAuthSession(authSession);
 
-    const config = handlers.requestFulfilled?.({ url: "/api/monitors" });
+    const headers: Record<string, unknown> & { set: (k: string, v: string) => void } = {
+      set(k: string, v: string) {
+        this[k] = v;
+      },
+    };
+    const config = handlers.requestFulfilled?.({ url: "/api/monitors", headers } as unknown as RequestConfig);
 
     expect(config?.headers?.Authorization).toBe(`Bearer ${authSession.accessToken}`);
   });

@@ -1,28 +1,31 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
-using MonitoringPlatform.Infrastructure.Repositories;
-using MonitoringPlatform.UnitTests.TestHelpers;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
+using MonitoringPlatform.Infrastructure.Repositories.Firestore;
 using Xunit;
 
 namespace MonitoringPlatform.UnitTests.Services;
 
 public class CloudImpactAssessmentServiceTests
 {
+    private static FirestoreStore CreateStore() =>
+        new(Options.Create(new FirebaseOptions()), NullLogger<FirestoreStore>.Instance);
+
     [Fact]
     public async Task AssessImpactAsync_ShouldDetectProviderMatch()
     {
-        using var dbFactory = new SqliteTestDbContextFactory();
-        await using var context = dbFactory.CreateDbContext();
+        var store = CreateStore();
         var now = DateTime.UtcNow;
         var tenantId = Guid.NewGuid();
         var providerId = Guid.NewGuid();
         var incidentId = Guid.NewGuid();
         var monitorId = Guid.NewGuid();
 
-        context.Tenants.Add(new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
-        context.CloudProviders.Add(new CloudProvider
+        await store.UpsertAsync(FirestoreCollections.Tenants, tenantId.ToString(), new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
+        await store.UpsertAsync(FirestoreCollections.CloudProviders, providerId.ToString(), new CloudProvider
         {
             Id = providerId,
             TenantId = tenantId,
@@ -35,7 +38,7 @@ public class CloudImpactAssessmentServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        context.CloudIncidents.Add(new CloudIncident
+        await store.UpsertAsync(FirestoreCollections.CloudIncidents, incidentId.ToString(), new CloudIncident
         {
             Id = incidentId,
             CloudProviderId = providerId,
@@ -54,7 +57,7 @@ public class CloudImpactAssessmentServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        context.Monitors.Add(new MonitoringPlatform.Domain.Entities.Monitor
+        await store.UpsertAsync(FirestoreCollections.Monitors, monitorId.ToString(), new MonitoringPlatform.Domain.Entities.Monitor
         {
             Id = monitorId,
             TenantId = tenantId,
@@ -65,10 +68,9 @@ public class CloudImpactAssessmentServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        await context.SaveChangesAsync();
 
-        var impactRepo = new CloudIncidentImpactRepository(context);
-        var service = new CloudImpactAssessmentService(context, impactRepo);
+        var impactRepo = new FirestoreCloudIncidentImpactRepository(store);
+        var service = new CloudImpactAssessmentService(store, impactRepo);
         var impacts = await service.AssessImpactAsync(tenantId, incidentId);
 
         Assert.NotEmpty(impacts);
@@ -78,16 +80,15 @@ public class CloudImpactAssessmentServiceTests
     [Fact]
     public async Task AssessImpactAsync_ShouldReturnEmpty_WhenNoMatch()
     {
-        using var dbFactory = new SqliteTestDbContextFactory();
-        await using var context = dbFactory.CreateDbContext();
+        var store = CreateStore();
         var now = DateTime.UtcNow;
         var tenantId = Guid.NewGuid();
         var providerId = Guid.NewGuid();
         var incidentId = Guid.NewGuid();
         var monitorId = Guid.NewGuid();
 
-        context.Tenants.Add(new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
-        context.CloudProviders.Add(new CloudProvider
+        await store.UpsertAsync(FirestoreCollections.Tenants, tenantId.ToString(), new Tenant { Id = tenantId, Name = "T", Slug = "t", CreatedAtUtc = now });
+        await store.UpsertAsync(FirestoreCollections.CloudProviders, providerId.ToString(), new CloudProvider
         {
             Id = providerId,
             TenantId = tenantId,
@@ -100,7 +101,7 @@ public class CloudImpactAssessmentServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        context.CloudIncidents.Add(new CloudIncident
+        await store.UpsertAsync(FirestoreCollections.CloudIncidents, incidentId.ToString(), new CloudIncident
         {
             Id = incidentId,
             CloudProviderId = providerId,
@@ -119,7 +120,7 @@ public class CloudImpactAssessmentServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        context.Monitors.Add(new MonitoringPlatform.Domain.Entities.Monitor
+        await store.UpsertAsync(FirestoreCollections.Monitors, monitorId.ToString(), new MonitoringPlatform.Domain.Entities.Monitor
         {
             Id = monitorId,
             TenantId = tenantId,
@@ -130,10 +131,9 @@ public class CloudImpactAssessmentServiceTests
             CreatedAt = now,
             UpdatedAt = now,
         });
-        await context.SaveChangesAsync();
 
-        var impactRepo = new CloudIncidentImpactRepository(context);
-        var service = new CloudImpactAssessmentService(context, impactRepo);
+        var impactRepo = new FirestoreCloudIncidentImpactRepository(store);
+        var service = new CloudImpactAssessmentService(store, impactRepo);
         var impacts = await service.AssessImpactAsync(tenantId, incidentId);
 
         Assert.Empty(impacts);

@@ -77,7 +77,7 @@ export function LoginPage() {
       const raw = submissionError instanceof Error ? submissionError.message : "";
       const msg = raw.toLowerCase();
       let friendly: string;
-      if (msg.includes("invalid") || msg.includes("incorrect") || msg.includes("wrong") || msg.includes("credentials") || msg.includes("password") || msg.includes("email") || msg.includes("correo") || msg.includes("contraseña")) {
+      if (msg.includes("401") || msg.includes("unauthorized") || msg.includes("invalid") || msg.includes("incorrect") || msg.includes("wrong") || msg.includes("credentials") || msg.includes("password") || msg.includes("email") || msg.includes("correo") || msg.includes("contraseña")) {
         friendly = "Correo o contraseña incorrectos. Verifica tus datos.";
       } else if (msg.includes("lock") || msg.includes("bloque") || msg.includes("suspend")) {
         friendly = "Tu cuenta ha sido bloqueada. Contacta al administrador.";

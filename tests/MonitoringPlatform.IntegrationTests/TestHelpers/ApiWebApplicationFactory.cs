@@ -3,14 +3,15 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 using DomainMonitor = MonitoringPlatform.Domain.Entities.Monitor;
 
 namespace MonitoringPlatform.IntegrationTests.TestHelpers;
@@ -19,19 +20,18 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
 {
     private static readonly Guid SeedTenantId = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
-    private readonly SqliteConnection _connection;
+    private readonly ResettableFirestoreStore _store = new();
     private readonly HttpMessageHandler? _translationMessageHandler;
 
     public ApiWebApplicationFactory(HttpMessageHandler? translationMessageHandler = null)
     {
         _translationMessageHandler = translationMessageHandler;
-        _connection = new SqliteConnection("Data Source=:memory:");
-        _connection.Open();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.UseSetting("CloudStatus:Enabled", "false");
         builder.ConfigureLogging(logging =>
         {
             logging.ClearProviders();
@@ -39,18 +39,6 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
 
         builder.ConfigureServices(services =>
         {
-            var dbContextOptionsDescriptor = services.SingleOrDefault(d => d.ServiceType == typeof(DbContextOptions<AppDbContext>));
-            if (dbContextOptionsDescriptor is not null)
-            {
-                services.Remove(dbContextOptionsDescriptor);
-            }
-
-            var dbContextDescriptor = services.SingleOrDefault(d => d.ServiceType == typeof(AppDbContext));
-            if (dbContextDescriptor is not null)
-            {
-                services.Remove(dbContextDescriptor);
-            }
-
             var monitoringHostedServiceDescriptor = services.SingleOrDefault(d =>
                 d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
                 && d.ImplementationType == typeof(MonitoringBackgroundService));
@@ -69,7 +57,8 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
                 services.Remove(cloudStatusHostedServiceDescriptor);
             }
 
-            services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+            services.RemoveAll<IFirestoreStore>();
+            services.AddSingleton<IFirestoreStore>(_store);
 
             if (_translationMessageHandler is not null)
             {
@@ -79,12 +68,10 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
         });
     }
 
-    public async Task ResetDatabaseAsync()
+    public Task ResetDatabaseAsync()
     {
-        await using var scope = Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await context.Database.EnsureDeletedAsync();
-        await context.Database.EnsureCreatedAsync();
+        _store.Reset();
+        return Task.CompletedTask;
     }
 
     public async Task<(HttpClient Client, AuthResponseDto Session)> CreateAuthenticatedClientAsync(
@@ -114,70 +101,153 @@ public sealed class ApiWebApplicationFactory : WebApplicationFactory<Program>, I
 
     public async Task SeedAsync(params object[] entities)
     {
-        await using var scope = Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await EnsureSeedTenantAsync(context);
+        await EnsureSeedTenantAsync();
         foreach (var entity in entities)
         {
-            if (entity is DomainMonitor monitor && monitor.TenantId == Guid.Empty)
+            switch (entity)
             {
-                monitor.TenantId = SeedTenantId;
-            }
-            else if (entity is CloudProvider provider && provider.TenantId == Guid.Empty)
-            {
-                provider.TenantId = SeedTenantId;
+                case DomainMonitor monitor:
+                    if (monitor.TenantId == Guid.Empty)
+                    {
+                        monitor.TenantId = SeedTenantId;
+                    }
+                    if (monitor.Id == Guid.Empty)
+                    {
+                        monitor.Id = Guid.NewGuid();
+                    }
+                    await _store.UpsertAsync(FirestoreCollections.Monitors, monitor.Id.ToString(), monitor);
+                    break;
+
+                case MonitorLog log:
+                    if (log.Id == Guid.Empty)
+                    {
+                        log.Id = Guid.NewGuid();
+                    }
+                    await _store.UpsertAsync(FirestoreCollections.MonitorLogs, log.Id.ToString(), log);
+                    break;
+
+                case CloudProvider provider:
+                    if (provider.TenantId == Guid.Empty)
+                    {
+                        provider.TenantId = SeedTenantId;
+                    }
+                    if (provider.Id == Guid.Empty)
+                    {
+                        provider.Id = Guid.NewGuid();
+                    }
+                    await _store.UpsertAsync(FirestoreCollections.CloudProviders, provider.Id.ToString(), provider);
+                    break;
+
+                case CloudIncident incident:
+                    if (incident.Id == Guid.Empty)
+                    {
+                        incident.Id = Guid.NewGuid();
+                    }
+                    await _store.UpsertAsync(FirestoreCollections.CloudIncidents, incident.Id.ToString(), incident);
+                    break;
+
+                case Tenant tenant:
+                    if (tenant.Id == Guid.Empty)
+                    {
+                        tenant.Id = Guid.NewGuid();
+                    }
+                    await _store.UpsertAsync(FirestoreCollections.Tenants, tenant.Id.ToString(), tenant);
+                    break;
+
+                default:
+                    throw new NotSupportedException($"Unsupported seed entity type: {entity.GetType().Name}");
             }
         }
-        context.AddRange(entities);
-        await context.SaveChangesAsync();
     }
 
-    private static async Task EnsureSeedTenantAsync(AppDbContext context)
+    private async Task EnsureSeedTenantAsync()
     {
-        if (await context.Tenants.AnyAsync(x => x.Id == SeedTenantId))
+        var existing = await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, SeedTenantId.ToString());
+        if (existing is not null)
         {
             return;
         }
 
-        context.Tenants.Add(new Tenant
+        await _store.UpsertAsync(FirestoreCollections.Tenants, SeedTenantId.ToString(), new Tenant
         {
             Id = SeedTenantId,
             Name = "Integration Workspace",
             Slug = "integration-workspace",
             CreatedAtUtc = DateTime.UtcNow,
         });
-        await context.SaveChangesAsync();
     }
 
     private async Task MoveSeededResourcesToTenantAsync(Guid tenantId)
     {
-        await using var scope = Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var monitors = await context.Monitors.Where(x => x.TenantId == SeedTenantId).ToListAsync();
+        var monitors = await _store.QueryAsync<DomainMonitor>(
+            FirestoreCollections.Monitors,
+            x => x.TenantId == SeedTenantId);
         foreach (var monitor in monitors)
         {
             monitor.TenantId = tenantId;
+            await _store.UpsertAsync(FirestoreCollections.Monitors, monitor.Id.ToString(), monitor);
         }
 
-        var providers = await context.CloudProviders.Where(x => x.TenantId == SeedTenantId).ToListAsync();
+        var providers = await _store.QueryAsync<CloudProvider>(
+            FirestoreCollections.CloudProviders,
+            x => x.TenantId == SeedTenantId);
         foreach (var provider in providers)
         {
             provider.TenantId = tenantId;
+            await _store.UpsertAsync(FirestoreCollections.CloudProviders, provider.Id.ToString(), provider);
+        }
+    }
+
+    public Task<T?> FindAsync<T>(params object[] keyValues) where T : class
+    {
+        if (keyValues.Length == 0 || keyValues[0] is null)
+        {
+            return Task.FromResult<T?>(null);
         }
 
-        await context.SaveChangesAsync();
+        var collection = ResolveCollection<T>();
+        return _store.GetByIdAsync<T>(collection, keyValues[0].ToString()!);
     }
 
-    public async Task<T?> FindAsync<T>(params object[] keyValues) where T : class
+    private static string ResolveCollection<T>() where T : class => typeof(T) switch
     {
-        await using var scope = Services.CreateAsyncScope();
-        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await context.FindAsync<T>(keyValues);
-    }
+        var t when t == typeof(DomainMonitor) => FirestoreCollections.Monitors,
+        var t when t == typeof(MonitorLog) => FirestoreCollections.MonitorLogs,
+        var t when t == typeof(CloudProvider) => FirestoreCollections.CloudProviders,
+        var t when t == typeof(CloudIncident) => FirestoreCollections.CloudIncidents,
+        var t when t == typeof(Tenant) => FirestoreCollections.Tenants,
+        _ => throw new NotSupportedException($"Unsupported entity type: {typeof(T).Name}"),
+    };
 
-    public new async ValueTask DisposeAsync()
+    public new ValueTask DisposeAsync() => base.DisposeAsync();
+
+    private sealed class ResettableFirestoreStore : IFirestoreStore
     {
-        await base.DisposeAsync();
-        await _connection.DisposeAsync();
+        private FirestoreStore _inner = CreateInnerStore();
+
+        public bool IsFirestoreConnected => _inner.IsFirestoreConnected;
+
+        public void Reset() => _inner = CreateInnerStore();
+
+        public Task<T?> GetByIdAsync<T>(string collection, string id, CancellationToken ct = default) where T : class =>
+            _inner.GetByIdAsync<T>(collection, id, ct);
+
+        public Task<IReadOnlyList<T>> GetAllAsync<T>(string collection, CancellationToken ct = default) where T : class =>
+            _inner.GetAllAsync<T>(collection, ct);
+
+        public Task<IReadOnlyList<T>> QueryAsync<T>(string collection, Func<T, bool> predicate, CancellationToken ct = default) where T : class =>
+            _inner.QueryAsync(collection, predicate, ct);
+
+        public Task UpsertAsync<T>(string collection, string id, T entity, CancellationToken ct = default) where T : class =>
+            _inner.UpsertAsync(collection, id, entity, ct);
+
+        public Task UpsertBatchAsync<T>(string collection, IEnumerable<(string Id, T Entity)> items, CancellationToken ct = default) where T : class =>
+            _inner.UpsertBatchAsync(collection, items, ct);
+
+        public Task DeleteAsync(string collection, string id, CancellationToken ct = default) =>
+            _inner.DeleteAsync(collection, id, ct);
+
+        private static FirestoreStore CreateInnerStore() =>
+            new(Options.Create(new FirebaseOptions()), NullLogger<FirestoreStore>.Instance);
     }
 }

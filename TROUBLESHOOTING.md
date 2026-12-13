@@ -1,130 +1,103 @@
-# Troubleshooting - Errores Comunes al Correr Localmente
+# Troubleshooting — Errores Comunes
 
-## 1. Error: `concurrently` no encontrado al correr `npm run dev` desde la raíz
+## 1. Error o advertencia de Firebase / Firestore al iniciar en local
 
 **Síntoma:**
-```
+Al ejecutar `dotnet run` en local falla la conexión a Cloud Firestore o aparece un error de credenciales (`GOOGLE_APPLICATION_CREDENTIALS` / `DefaultCredentials`).
+
+**Causa:**
+`appsettings.json` tiene un `Firebase:ProjectId` configurado, pero no tienes credenciales locales de cuenta de servicio o no estás usando el emulador.
+
+**Solución (elige una opción):**
+- **Opción A — Modo Demo / En memoria (sin Firebase):**
+  Ejecuta con variables de entorno vacías para `Firebase:ProjectId`:
+  ```powershell
+  $env:Firebase__ProjectId=""
+  $env:DemoMode__Enabled="true"
+  dotnet run --project src/MonitoringPlatform.API
+  ```
+  O usa directamente `docker compose up --build` (ya viene configurado así).
+- **Opción B — Usar proyecto real de Firebase:**
+  Configura `GOOGLE_APPLICATION_CREDENTIALS` apuntando al JSON de tu service account o `Firebase:CredentialsPath` en `src/MonitoringPlatform.API/appsettings.Development.json`.
+- **Opción C — Firestore Emulator:**
+  Configura `"UseEmulator": true` y `"EmulatorHost": "127.0.0.1:8085"` en `Firebase` dentro de `appsettings.Development.json`.
+
+---
+
+## 2. Error: `concurrently` no encontrado al correr `npm run dev` desde la raíz
+
+**Síntoma:**
+```text
 'concurrently' no se reconoce como un comando interno o externo...
 ```
 
 **Causa:**
-No se instalaron las dependencias de Node en la raíz del proyecto. Solo existe `node_modules` dentro de `frontend/`, pero el script `dev` de la raíz necesita `concurrently` para levantar backend y frontend al mismo tiempo.
+No se instalaron las dependencias de Node de la raíz del proyecto (donde vive `concurrently` para levantar backend + frontend juntos).
 
 **Solución:**
 ```powershell
-# Desde la raíz del proyecto
 npm install
+npm --prefix frontend install
 ```
 
 ---
 
-## 2. Error: El frontend no se comunica con el backend (404 en `/api` o `/hubs`)
+## 3. Error: El frontend no se comunica con el backend (404 o `ECONNREFUSED` en `/api` o `/hubs`)
 
 **Síntoma:**
 Las peticiones del frontend al backend fallan con 404 o `ECONNREFUSED`.
 
 **Causa:**
-El proxy de Vite en `frontend/vite.config.ts` apuntaba al puerto `5000`, pero el backend ASP.NET Core corre por defecto en `http://localhost:5242` según `launchSettings.json`.
+El backend ASP.NET Core en desarrollo corre por defecto en `http://localhost:5242` (según `launchSettings.json`) y el proxy de Vite debe apuntar a ese puerto.
 
 **Solución:**
-Editar `frontend/vite.config.ts` y cambiar el `target` del proxy de `5000` a `5242`:
-
-```ts
-server: {
-  proxy: {
-    '/api': 'http://localhost:5242',
-    '/hubs': {
-      target: 'http://localhost:5242',
-      ws: true,
-    },
-  },
-}
-```
+Verifica que `frontend/vite.config.ts` apunte a `http://localhost:5242` para `/api` y `/hubs` (con `ws: true` para SignalR).
 
 ---
 
-## 3. Error: `Failed to bind to address http://127.0.0.1:5242: address already in use`
+## 4. Error: `Failed to bind to address http://127.0.0.1:5242: address already in use`
 
 **Síntoma:**
-El backend (.NET) falla al iniciar con el error:
-```
+```text
 System.IO.IOException: Failed to bind to address http://127.0.0.1:5242: address already in use.
 ```
 
 **Causa:**
-Una instancia anterior del backend (`MonitoringPlatform.API.exe`) quedó corriendo en segundo plano y mantiene ocupado el puerto `5242`.
+Una instancia anterior del backend (`MonitoringPlatform.API.exe`) quedó abierta ocupando el puerto `5242`.
 
-**Solución:**
-1. Identificar el proceso que ocupa el puerto:
-   ```powershell
-   Get-NetTCPConnection -LocalPort 5242 -ErrorAction SilentlyContinue | Select-Object LocalPort, OwningProcess, @{Name="ProcessName";Expression={(Get-Process -Id $_.OwningProcess).ProcessName}}
-   ```
-
-2. Matar el proceso:
-   ```powershell
-   $procIds = (Get-NetTCPConnection -LocalPort 5242 -ErrorAction SilentlyContinue).OwningProcess
-   if ($procIds) { Stop-Process -Id $procIds -Force }
-   ```
-
-3. Verificar que el puerto quedó libre (no debe devolver nada):
-   ```powershell
-   Get-NetTCPConnection -LocalPort 5242 -ErrorAction SilentlyContinue
-   ```
-
-4. Volver a correr el proyecto:
-   ```powershell
-   npm run dev
-   ```
+**Solución (PowerShell):**
+```powershell
+$procIds = (Get-NetTCPConnection -LocalPort 5242 -ErrorAction SilentlyContinue).OwningProcess
+if ($procIds) { Stop-Process -Id $procIds -Force }
+```
 
 ---
 
-## 4. Error: "Microsoft 365: No se pudieron cargar las incidencias" o 401 al probar integración
-
-**Síntoma:**
-En el Centro de Estado Cloud aparece el banner amarillo:
-```
-Microsoft 365: No se pudieron cargar las incidencias de Microsoft 365.
-```
-Al hacer clic en **Probar conexión** en Integraciones, sale:
-```
-Request failed with status code 401
-```
+## 5. Error: "Microsoft 365: No se pudieron cargar las incidencias" o 401 al probar integración
 
 **Causa:**
-El error 401 suele venir de **Microsoft Graph** (no del backend de la plataforma). Ocurre cuando:
-- El `TenantId`, `ClientId` o `ClientSecret` de Microsoft son incorrectos.
-- La aplicación registrada en Azure AD no tiene el permiso `ServiceHealth.Read.All`.
-- El permiso no tiene **consentimiento de administrador** (Admin Consent).
-- La sesión del usuario en la plataforma expiró (entonces el 401 viene del backend).
+El `401` proviene de **Microsoft Graph** cuando:
+- `TenantId`, `ClientId` o `ClientSecret` son incorrectos.
+- La app en Azure AD no tiene el permiso de aplicación `ServiceHealth.Read.All` (Application permission, no Delegated).
+- Falta **Grant admin consent** en Azure AD.
+- Tu sesión JWT en la plataforma expiró.
 
 **Solución:**
-
-1. **Verificar que estás logueado** en la plataforma. Si la sesión expiró, vuelve a iniciar sesión.
-
-2. **Verificar las credenciales en Azure AD:**
-   - Ve a [portal.azure.com](https://portal.azure.com) → Azure Active Directory → App registrations.
-   - Verifica que el `TenantId`, `ClientId` y `ClientSecret` sean correctos.
-   - En **API permissions**, asegúrate de tener `ServiceHealth.Read.All` (Application permission, no Delegated).
-   - Haz clic en **Grant admin consent** para el tenant.
-
-3. **Volver a guardar la integración** en la plataforma con los datos correctos y probar de nuevo.
+1. Verifica que tu sesión en la plataforma esté activa.
+2. En [portal.azure.com](https://portal.azure.com) → **App registrations** → **API permissions**, confirma `ServiceHealth.Read.All` (Application) con **Admin consent** otorgado.
+3. Vuelve a guardar la integración y prueba la conexión.
 
 ---
 
-## Resumen de comandos para levantar el proyecto desde cero
+## Resumen rápido para levantar en local
 
 ```powershell
-# Desde la raíz del proyecto:
-
-# 1. Instalar dependencias de la raíz (si no existen)
+# 1. Instalar dependencias Node (raíz y frontend)
 npm install
+npm --prefix frontend install
 
-# 2. Verificar que el puerto 5242 esté libre (opcional, solo si falló antes)
-Get-NetTCPConnection -LocalPort 5242 -ErrorAction SilentlyContinue
-# Si devuelve algo, matar el proceso con los comandos del punto 3 arriba.
-
-# 3. Levantar backend + frontend
+# 2. Levantar backend (.NET) + frontend (Vite)
 npm run dev
 ```
 
-El frontend quedará en `http://localhost:5173` (o el siguiente puerto libre) y el backend en `http://localhost:5242`.
+Frontend en `http://localhost:5173` y backend en `http://localhost:5242`.

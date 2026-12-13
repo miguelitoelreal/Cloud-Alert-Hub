@@ -1,0 +1,26 @@
+# Declarative GitOps configuration for Cloud Alert Hub
+# Rename to cloud-alert.yaml (or mount into /app/cloud-alert.yaml in Docker)
+
+workspace:
+  name: Production Ops
+  slug: production-ops
+
+providers:
+  - name: Stripe
+    sourceType: StatuspageApi
+    sourceUrl: https://status.stripe.com/api/v2/incidents.json
+    statusPageUrl: https://status.stripe.com
+
+  - name: Supabase
+    sourceType: StatuspageApi
+    sourceUrl: https://status.supabase.com/api/v2/incidents.json
+    statusPageUrl: https://status.supabase.com
+
+monitors:
+  - name: Payments API
+    url: https://httpbin.org/status/200
+    intervalSeconds: 60
+
+  - name: Auth Gateway
+    url: https://httpbin.org/delay/1
+    intervalSeconds: 60

@@ -116,24 +116,21 @@ export function AuthCard({
       <div className="mb-8 flex items-center gap-3 lg:hidden">
         <CloudAlertLogo className="h-8 w-8" />
         <div>
-          <div className="text-sm font-black tracking-tight text-white">Cloud Alert</div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-500">Hub</div>
+          <div className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">Cloud Alert</div>
+          <div className="text-[10px] font-medium uppercase tracking-[0.15em] text-zinc-500">Hub</div>
         </div>
       </div>
 
-      <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 p-8 shadow-2xl shadow-black/40 backdrop-blur-xl">
-        {/* Top glow line */}
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent" />
-
-        <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300">
+      <div className="rounded-lg border border-zinc-200 bg-white p-7 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
           {eyebrow}
         </div>
-        <h2 className="mt-4 text-2xl font-bold tracking-tight text-white">{title}</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-400">{description}</p>
+        <h2 className="mt-2 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">{title}</h2>
+        <p className="mt-1.5 text-sm leading-6 text-zinc-500 dark:text-zinc-400">{description}</p>
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>
           {error ? (
-            <div className="rounded-xl border border-red-500/20 bg-red-950/30 p-3 text-sm text-red-300 backdrop-blur-sm">
+            <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/40 dark:text-rose-300">
               {error}
             </div>
           ) : null}
@@ -147,12 +144,12 @@ export function AuthCard({
                 htmlFor={field.id}
                 error={field.error}
                 hint={field.hint}
-                labelClassName="text-slate-200 text-xs font-semibold uppercase tracking-wider"
-                hintClassName="text-slate-500 text-xs"
-                errorClassName="text-red-400 text-xs"
+                labelClassName="text-zinc-700 dark:text-zinc-300 text-xs font-medium"
+                hintClassName="text-zinc-500 text-xs"
+                errorClassName="text-rose-500 dark:text-rose-400 text-xs"
               >
                 <div className="relative">
-                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-500">
+                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-zinc-400 dark:text-zinc-500">
                     <FieldIcon className="h-4 w-4" />
                   </div>
                   <input
@@ -163,14 +160,14 @@ export function AuthCard({
                     autoComplete={field.autoComplete}
                     onChange={(event) => field.onChange(event.target.value)}
                     onBlur={field.onBlur}
-                    className={`w-full rounded-xl border border-slate-700/60 bg-slate-950/50 py-3 pl-10 text-sm text-slate-100 placeholder:text-slate-600 transition-all focus:border-cyan-500/50 focus:bg-slate-950/70 focus:outline-none focus:ring-1 focus:ring-cyan-500/20 ${field.togglePassword ? "pr-10" : "pr-4"}`}
+                    className={`w-full rounded-md border border-zinc-300 bg-white py-2.5 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-600 dark:focus:border-blue-500 dark:focus:ring-blue-500 ${field.togglePassword ? "pr-10" : "pr-3.5"}`}
                   />
                   {field.togglePassword ? (
                     <button
                       type="button"
                       onClick={field.togglePassword}
                       tabIndex={-1}
-                      className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-500 transition-colors hover:text-slate-300"
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-zinc-400 transition-colors hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
                       aria-label={field.passwordVisible ? "Ocultar contraseña" : "Mostrar contraseña"}
                     >
                       {field.passwordVisible ? (
@@ -185,13 +182,13 @@ export function AuthCard({
             );
           })}
 
-          <div className="pt-2">
+          <div className="pt-1">
             <button
               type="submit"
               disabled={isSubmitting}
-              className="group relative w-full overflow-hidden rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-cyan-900/30 transition-all hover:-translate-y-0.5 hover:shadow-cyan-900/50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+              className="w-full rounded-md bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-blue-500 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <span className="relative z-10 flex items-center justify-center gap-2">
+              <span className="flex items-center justify-center gap-2">
                 {isSubmitting ? (
                   <>
                     <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
@@ -202,7 +199,7 @@ export function AuthCard({
                 ) : (
                   <>
                     {submitLabel}
-                    <IconArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                    <IconArrowRight className="h-4 w-4" />
                   </>
                 )}
               </span>
@@ -210,11 +207,11 @@ export function AuthCard({
           </div>
         </form>
 
-        <div className="mt-6 text-center text-sm text-slate-500">
+        <div className="mt-6 text-center text-sm text-zinc-500 dark:text-zinc-400">
           {footerText}{" "}
           <Link
             to={footerLinkTo}
-            className="font-semibold text-cyan-400 transition-colors hover:text-cyan-300"
+            className="font-medium text-blue-600 transition-colors hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300"
           >
             {footerLinkLabel}
           </Link>

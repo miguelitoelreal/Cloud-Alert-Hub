@@ -98,20 +98,20 @@ function UserDropdown({
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 rounded-xl p-1.5 pr-3 transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/80"
       >
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/20 to-cyan-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/30 dark:text-blue-300">
+        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-600/10 text-xs font-semibold text-blue-600 ring-1 ring-blue-600/20 dark:bg-blue-500/15 dark:text-blue-400 dark:ring-blue-500/30">
           {initials}
         </div>
         <div className="hidden min-w-0 text-left md:block">
-          <div className="truncate text-sm font-semibold text-slate-700 dark:text-slate-200">
+          <div className="truncate text-sm font-medium text-zinc-800 dark:text-zinc-200">
             {user.name}
           </div>
-          <div className="truncate text-xs text-slate-500">{user.email}</div>
+          <div className="truncate text-xs text-zinc-500">{user.email}</div>
         </div>
-        <IconChevronDown className={`hidden h-4 w-4 text-slate-400 transition-transform md:block ${open ? "rotate-180" : ""}`} />
+        <IconChevronDown className={`hidden h-4 w-4 text-zinc-400 transition-transform md:block ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-800 dark:bg-slate-950">
+        <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-lg border border-zinc-200 bg-white py-1 dark:border-zinc-800 dark:bg-zinc-900">
           {/* Header */}
           <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
             <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{user.name}</p>
@@ -219,7 +219,7 @@ export function Topbar({ title, onMenuClick }: TopbarProps) {
     : "?";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/80 md:px-6 md:py-3.5">
+    <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950 md:px-6">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button

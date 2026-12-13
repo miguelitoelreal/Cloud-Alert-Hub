@@ -11,12 +11,14 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
       - ASPNETCORE_URLS=http://+:8080
+      # Zero-config demo mode (in-memory store + sample data, no Firebase credentials required)
+      - DemoMode__Enabled=true
+      - Firebase__ProjectId=
       # Override JWT secret for production (use a strong random value)
       - Jwt__Secret=${JWT_SECRET:-change-this-to-a-32-char-random-string!!!}
-      # Connection string: SQLite by default (file persisted in volume)
-      - ConnectionStrings__DefaultConnection=Data Source=/app/data/monitoringplatform.db
-    volumes:
-      - sqlite_data:/app/data
+    # Optional GitOps declarative config:
+    # volumes:
+    #   - ./cloud-alert.yaml:/app/cloud-alert.yaml:ro
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/cloud-status/overview"]
       interval: 30s
@@ -24,6 +26,3 @@ services:
       retries: 3
       start_period: 15s
     restart: unless-stopped
-
-volumes:
-  sqlite_data:

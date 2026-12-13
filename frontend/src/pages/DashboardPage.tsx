@@ -345,7 +345,7 @@ export function DashboardPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-white">
+            <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
               Centro de Monitoreo
             </h1>
             <span
@@ -485,7 +485,7 @@ export function DashboardPage() {
                       <td className="px-3 py-3">
                         <Link
                           to={`/monitors/${m.id}`}
-                          className="font-medium text-white transition-colors hover:text-blue-400"
+                          className="font-medium text-zinc-900 transition-colors hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400"
                         >
                           {m.name}
                         </Link>
@@ -573,7 +573,7 @@ export function DashboardPage() {
                   <div className="flex items-center justify-between gap-2">
                     <Link
                       to={`/monitors/${m.id}`}
-                      className="min-w-0 text-sm font-semibold text-white transition-colors hover:text-blue-400 truncate"
+                      className="min-w-0 truncate text-sm font-semibold text-zinc-900 transition-colors hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400"
                     >
                       {m.name}
                     </Link>
@@ -585,19 +585,19 @@ export function DashboardPage() {
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-slate-500">Verificación:</span>{" "}
-                      <span className="text-slate-300">{m.lastCheckedAt ? formatDateTime(m.lastCheckedAt) : "—"}</span>
+                      <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{m.lastCheckedAt ? formatDateTime(m.lastCheckedAt) : "—"}</span>
                     </div>
                     <div>
                       <span className="text-slate-500">Respuesta:</span>{" "}
-                      <span className="text-slate-300">{m.lastResponseTimeMs != null ? `${m.lastResponseTimeMs} ms` : "—"}</span>
+                      <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{m.lastResponseTimeMs != null ? `${m.lastResponseTimeMs} ms` : "—"}</span>
                     </div>
                     <div>
                       <span className="text-slate-500">Uptime:</span>{" "}
-                      <span className="text-slate-300">{m.uptimePercentage != null ? `${m.uptimePercentage.toFixed(1)}%` : "—"}</span>
+                      <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{m.uptimePercentage != null ? `${m.uptimePercentage.toFixed(1)}%` : "—"}</span>
                     </div>
                     <div>
                       <span className="text-slate-500">Checks:</span>{" "}
-                      <span className="text-slate-300">{m.totalChecks}</span>
+                      <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{m.totalChecks}</span>
                       {((m.failedChecks ?? 0) > 0) && (
                         <span className="ml-1 text-rose-400">({m.failedChecks} fallos)</span>
                       )}
@@ -685,7 +685,7 @@ export function DashboardPage() {
                 <svg className="h-5 w-5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
               </div>
               <div>
-                <h3 className="text-base font-semibold text-white">Eliminar monitor</h3>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Eliminar monitor</h3>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                   {deleteTarget
                     ? `¿Seguro que deseas eliminar "${deleteTarget.name}"? Esta acción no se puede deshacer.`

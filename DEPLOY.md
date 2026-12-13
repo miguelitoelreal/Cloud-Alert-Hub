@@ -1,69 +1,57 @@
-# Deploy en Render con Docker
+# Guía de Despliegue (Docker & Cloud Firestore)
 
-## Archivos creados
+## Arquitectura de despliegue
 
-| Archivo | Descripción |
-|---------|-------------|
-| `Dockerfile` | Multi-stage: builda frontend (Node) + backend (.NET) y el backend sirve todo como un solo servicio |
-| `docker-compose.yml` | Para levantar localmente con `docker compose up` |
-| `render.yaml` | Configuración de infraestructura como código para Render |
-| `.dockerignore` | Excluye archivos innecesarios de la imagen Docker |
-| `frontend/.env.production` | `VITE_API_BASE_URL` vacío = requests relativos al mismo dominio |
+El proyecto incluye un `Dockerfile` multi-stage que compila el frontend (`frontend/dist`) y lo sirve directamente desde el backend ASP.NET Core (`wwwroot`) en un único servicio en el puerto `8080`.
 
-## Cambios en el código
+| Archivo | Propósito |
+|---------|-----------|
+| `Dockerfile` | Multi-stage: build de Node (React + Vite) + build de .NET 8 y runtime unificado. |
+| `docker-compose.yml` | Levanta la aplicación en modo Demo sin credenciales en `http://localhost:8080`. |
+| `.dockerignore` | Excluye `node_modules`, `bin`, `obj` y logs de la imagen Docker. |
+| `firebase.json` / `firestore.rules` / `firestore.indexes.json` | Reglas e índices de Cloud Firestore. |
 
-- `Program.cs`: backend ahora sirve archivos estáticos del frontend en producción + SPA fallback para React Router
-- `Program.cs`: SQLite usa el connection string configurado (permite volumen `/app/data`)
-- `Program.cs`: migraciones EF Core se aplican automáticamente al iniciar la app
+---
 
-## Deploy paso a paso en Render
+## 1. Despliegue rápido con Docker (Modo Demo)
 
-### Opción 1: BluePrint (recomendada)
-
-1. Ve a [Render Dashboard](https://dashboard.render.com) → **Blueprints**
-2. Conecta tu repo de GitHub/GitLab
-3. Render detectará automáticamente `render.yaml` y creará el servicio
-4. El deploy comenzará solo
-
-### Opción 2: Manual
-
-1. En Render Dashboard → **New** → **Web Service**
-2. Conecta tu repo
-3. Selecciona **Runtime: Docker**
-4. `Dockerfile Path`: `./Dockerfile`
-5. Configura las env vars:
-   - `ASPNETCORE_ENVIRONMENT` = `Production`
-   - `ASPNETCORE_URLS` = `http://+:8080`
-   - `Jwt__Secret` = genera un string largo y aleatorio (32+ chars)
-   - `ConnectionStrings__DefaultConnection` = `Data Source=/app/data/monitoringplatform.db`
-6. Agrega un **Disk**:
-   - Mount path: `/app/data`
-   - Size: 1 GB
-7. Deploy
-
-## Variables de entorno importantes
-
-| Variable | Valor por defecto | Descripción |
-|----------|------------------|-------------|
-| `Jwt__Secret` | generado por Render | Secret para firmar tokens JWT. **Cámbialo** en producción |
-| `ConnectionStrings__DefaultConnection` | `Data Source=/app/data/monitoringplatform.db` | SQLite (persistido en disco). Si pones una Postgres, se detecta automáticamente |
-| `Email__SmtpHost` | `smtp.gmail.com` | Configura SMTP real para que las alertas por email funcionen |
-| `Email__SmtpUsername` | vacío | Usuario SMTP |
-| `Email__SmtpPassword` | vacío | Contraseña SMTP |
-| `Email__SenderEmail` | vacío | Email remitente |
-
-## Levantar localmente con Docker
+Ideal para pruebas o demostraciones sin configurar Firebase:
 
 ```bash
-# Build y run
 docker compose up --build
-
-# Accede en http://localhost:8080
-# La DB SQLite se persiste en el volumen docker `sqlite_data`
 ```
+
+- URL: `http://localhost:8080`
+- Usuario demo precargado: `demo@cloudalerthub.dev` / `Demo1234!`
+- Usa el almacenamiento en memoria integrado (`Firebase__ProjectId=` vacío y `DemoMode__Enabled=true`).
+
+---
+
+## 2. Despliegue en Producción (Render / Cloud Run / VPS con Docker)
+
+1. Crea un servicio Docker apuntando al `./Dockerfile` de la raíz.
+2. Configura el puerto `8080` (`ASPNETCORE_URLS=http://+:8080`).
+3. Configura las variables de entorno de producción:
+
+| Variable | Obligatoria | Descripción |
+|----------|:-----------:|-------------|
+| `ASPNETCORE_ENVIRONMENT` | Sí | `Production` |
+| `ASPNETCORE_URLS` | Sí | `http://+:8080` |
+| `Jwt__Secret` | Sí | Secreto largo y aleatorio (32+ caracteres) para firmar tokens JWT. |
+| `Firebase__ProjectId` | Sí (prod) | ID de tu proyecto de Firebase / Google Cloud Firestore. |
+| `Firebase__CredentialsPath` o `GOOGLE_APPLICATION_CREDENTIALS` | Sí (prod) | Ruta al JSON de la cuenta de servicio de Firebase dentro del contenedor. |
+| `DemoMode__Enabled` | No | `false` en producción (por defecto es `false` en `appsettings.json`). |
+| `Email__SmtpHost` / `Email__SmtpUsername` / `Email__SmtpPassword` / `Email__SenderEmail` | No | Configuración SMTP para notificaciones por correo. |
+| `MicrosoftGraph__Enabled` / `TenantId` / `ClientId` / `ClientSecret` | No | Credenciales de Azure AD para ingesta de estado de Microsoft 365. |
+
+4. Si despliegas reglas e índices de Firestore:
+   ```bash
+   firebase deploy --only firestore:rules,firestore:indexes
+   ```
+
+---
 
 ## Notas
 
-- El frontend y backend corren en el **mismo dominio** (puerto 8080). No hay problema de CORS.
-- El primer usuario registrado se convierte automáticamente en admin.
-- Para Microsoft 365 integration, configura `MicrosoftGraph__TenantId`, `ClientId` y `ClientSecret` después del deploy.
+- Frontend y backend corren en el **mismo dominio y puerto (`8080`)**, evitando problemas de CORS en producción.
+- El primer usuario registrado en un entorno vacío recibe automáticamente el rol `Admin`.

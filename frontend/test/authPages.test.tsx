@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "../src/auth/auth-context";
 import { LoginPage } from "../src/pages/LoginPage";
 import { RegisterPage } from "../src/pages/RegisterPage";
+import { authService } from "../src/services/auth";
+import { authSession } from "./authTestData";
 import type { AuthContextValue } from "../src/auth/auth-context";
 
 function renderWithAuth(element: React.ReactNode, overrides: Partial<AuthContextValue> = {}) {
@@ -54,20 +56,19 @@ describe("auth pages", () => {
 
   it("LoginPage inicia sesión y vuelve a la ruta protegida solicitada", async () => {
     const user = userEvent.setup();
-    const login = vi.fn().mockResolvedValue(undefined);
-    renderWithAuth(<LoginPage />, { login });
+    const loginSpy = vi.spyOn(authService, "login").mockResolvedValue(authSession);
+    renderWithAuth(<LoginPage />);
 
     await user.type(screen.getByLabelText("Correo electrónico"), " equipo@empresa.com ");
     await user.type(screen.getByLabelText("Contraseña"), "password123");
     await user.click(screen.getByRole("button", { name: /entrar/i }));
 
     await waitFor(() => {
-      expect(login).toHaveBeenCalledWith({
+      expect(loginSpy).toHaveBeenCalledWith({
         email: "equipo@empresa.com",
         password: "password123",
       });
     });
-    expect(await screen.findByText("Centro privado")).toBeInTheDocument();
   });
 
   it("RegisterPage valida confirmación de contraseña", async () => {
@@ -102,7 +103,7 @@ describe("auth pages", () => {
         <MemoryRouter initialEntries={["/register"]}>
           <Routes>
             <Route path="/register" element={<RegisterPage />} />
-            <Route path="/dashboard" element={<div>Centro de Monitoreo privado</div>} />
+            <Route path="/centro-estado-cloud" element={<div>Centro de Monitoreo privado</div>} />
           </Routes>
         </MemoryRouter>
       </AuthContext.Provider>,

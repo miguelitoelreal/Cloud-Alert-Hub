@@ -33,7 +33,7 @@ export function DashboardLayout() {
                         : "Centro de Monitoreo";
 
   return (
-    <div className="flex min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="flex min-h-screen bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
       <SidebarNav
         isOpen={mobileSidebarOpen}
         onClose={() => setMobileSidebarOpen(false)}

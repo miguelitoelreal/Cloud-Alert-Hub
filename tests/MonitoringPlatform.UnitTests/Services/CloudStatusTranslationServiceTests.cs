@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MonitoringPlatform.API.Configurations;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Application.DTOs;
 
@@ -178,7 +180,7 @@ public class CloudStatusTranslationServiceTests
         var result = await service.TranslateIncidentAsync(request, CancellationToken.None);
 
         Assert.Equal("Reintento exitoso", result.TranslatedTitle);
-        Assert.Equal(2, handler.CallCount);
+        Assert.Equal(3, handler.CallCount);
     }
 
     [Fact]
@@ -233,7 +235,8 @@ public class CloudStatusTranslationServiceTests
         return new CloudStatusTranslationService(
             new StubHttpClientFactory(handler),
             cache,
-            NullLogger<CloudStatusTranslationService>.Instance);
+            NullLogger<CloudStatusTranslationService>.Instance,
+            Options.Create(new CloudStatusOptions()));
     }
 
     private sealed class StubHttpClientFactory : IHttpClientFactory

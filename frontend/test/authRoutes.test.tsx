@@ -108,7 +108,7 @@ describe("auth route guards", () => {
           <Route element={<PublicOnlyRoute />}>
             <Route path="/login" element={<div>Login público</div>} />
           </Route>
-          <Route path="/dashboard" element={<div>Centro de Monitoreo privado</div>} />
+          <Route path="/centro-estado-cloud" element={<div>Centro de Monitoreo privado</div>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -134,7 +134,7 @@ describe("auth route guards", () => {
           <Route element={<PublicOnlyRoute />}>
             <Route path="/register" element={<div>Registro público</div>} />
           </Route>
-          <Route path="/dashboard" element={<div>Centro de Monitoreo privado</div>} />
+          <Route path="/centro-estado-cloud" element={<div>Centro de Monitoreo privado</div>} />
         </Routes>
       </MemoryRouter>,
     );

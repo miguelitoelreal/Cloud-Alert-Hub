@@ -1,13 +1,75 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 import {
   getMicrosoftIntegration,
   saveMicrosoftIntegration,
   deleteMicrosoftIntegration,
   testMicrosoftConnection,
   type SaveMicrosoftIntegrationRequest,
-} from '../services/microsoftIntegration';
+} from "../services/microsoftIntegration";
+import {
+  getManagedCloudProviders,
+  createCustomCloudProvider,
+  deleteCustomCloudProvider,
+  refreshCloudStatus,
+  type ManagedCloudProviderDto,
+} from "../services/cloudStatus";
+
+const SOURCE_TYPE_OPTIONS = [
+  { value: 3, label: "Statuspage API (JSON)" },
+  { value: 1, label: "RSS Feed" },
+  { value: 2, label: "Atom Feed" },
+  { value: 4, label: "JSON API" },
+];
+
+const PROVIDER_PRESETS = [
+  {
+    name: "Stripe",
+    sourceType: 3,
+    sourceUrl: "https://status.stripe.com/api/v2/incidents.json",
+    statusPageUrl: "https://status.stripe.com",
+  },
+  {
+    name: "Supabase",
+    sourceType: 3,
+    sourceUrl: "https://status.supabase.com/api/v2/incidents.json",
+    statusPageUrl: "https://status.supabase.com",
+  },
+  {
+    name: "Datadog",
+    sourceType: 3,
+    sourceUrl: "https://status.datadoghq.com/api/v2/incidents.json",
+    statusPageUrl: "https://status.datadoghq.com",
+  },
+  {
+    name: "Discord",
+    sourceType: 3,
+    sourceUrl: "https://discordstatus.com/api/v2/incidents.json",
+    statusPageUrl: "https://discordstatus.com",
+  },
+  {
+    name: "Atlassian",
+    sourceType: 3,
+    sourceUrl: "https://status.atlassian.com/api/v2/incidents.json",
+    statusPageUrl: "https://status.atlassian.com",
+  },
+];
 
 export function IntegrationsPage() {
+  // Custom cloud providers state
+  const [providers, setProviders] = useState<ManagedCloudProviderDto[]>([]);
+  const [providersLoading, setProvidersLoading] = useState(true);
+  const [providerSaving, setProviderSaving] = useState(false);
+  const [providerSyncing, setProviderSyncing] = useState(false);
+  const [providerError, setProviderError] = useState<string | null>(null);
+  const [providerSuccess, setProviderSuccess] = useState<string | null>(null);
+  const [providerForm, setProviderForm] = useState({
+    name: "",
+    sourceType: 3,
+    sourceUrl: "",
+    statusPageUrl: "",
+  });
+
+  // Microsoft 365 Graph integration state
   const [configured, setConfigured] = useState(false);
   const [microsoftTenantId, setMicrosoftTenantId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -20,10 +82,22 @@ export function IntegrationsPage() {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const [form, setForm] = useState<SaveMicrosoftIntegrationRequest>({
-    microsoftTenantId: '',
-    clientId: '',
-    clientSecret: '',
+    microsoftTenantId: "",
+    clientId: "",
+    clientSecret: "",
   });
+
+  const loadProviders = async () => {
+    setProvidersLoading(true);
+    try {
+      const list = await getManagedCloudProviders();
+      setProviders(list);
+    } catch {
+      // Keep UI functional even if provider list fails
+    } finally {
+      setProvidersLoading(false);
+    }
+  };
 
   const loadIntegration = async () => {
     setLoading(true);
@@ -35,12 +109,12 @@ export function IntegrationsPage() {
       if (data.configured && data.microsoftTenantId) {
         setForm((prev) => ({ ...prev, microsoftTenantId: data.microsoftTenantId! }));
       } else {
-        setForm({ microsoftTenantId: '', clientId: '', clientSecret: '' });
+        setForm({ microsoftTenantId: "", clientId: "", clientSecret: "" });
       }
     } catch (err: unknown) {
       const msg =
         (err instanceof Error ? err.message : null) ||
-        'No se pudo cargar la configuracion.';
+        "No se pudo cargar la configuración.";
       setError(msg);
     } finally {
       setLoading(false);
@@ -48,11 +122,65 @@ export function IntegrationsPage() {
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadIntegration();
-    }, 0);
-    return () => clearTimeout(timer);
+    void loadProviders();
+    void loadIntegration();
   }, []);
+
+  const handleAddProvider = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProviderSaving(true);
+    setProviderError(null);
+    setProviderSuccess(null);
+    try {
+      await createCustomCloudProvider({
+        name: providerForm.name.trim(),
+        sourceType: providerForm.sourceType,
+        sourceUrl: providerForm.sourceUrl.trim(),
+        statusPageUrl: providerForm.statusPageUrl.trim() || undefined,
+      });
+      setProviderForm({ name: "", sourceType: 3, sourceUrl: "", statusPageUrl: "" });
+      setProviderSuccess("Proveedor agregado. Ya aparece en tu Centro de Estado Cloud.");
+      await loadProviders();
+    } catch (err: unknown) {
+      const msg =
+        (err instanceof Error ? err.message : null) ||
+        "No se pudo agregar el proveedor.";
+      setProviderError(msg);
+    } finally {
+      setProviderSaving(false);
+    }
+  };
+
+  const handleDeleteProvider = async (id: string, name: string) => {
+    if (!window.confirm(`¿Eliminar el proveedor personalizado "${name}"?`)) return;
+    setProviderError(null);
+    setProviderSuccess(null);
+    try {
+      await deleteCustomCloudProvider(id);
+      setProviderSuccess(`Proveedor "${name}" eliminado.`);
+      await loadProviders();
+    } catch (err: unknown) {
+      const msg =
+        (err instanceof Error ? err.message : null) ||
+        "No se pudo eliminar el proveedor.";
+      setProviderError(msg);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setProviderSyncing(true);
+    setProviderError(null);
+    setProviderSuccess(null);
+    try {
+      await refreshCloudStatus();
+      setProviderSuccess("Sincronización ejecutada correctamente.");
+      await loadProviders();
+    } catch {
+      setProviderError("No se pudo sincronizar en este momento.");
+    } finally {
+      setProviderSyncing(false);
+    }
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -69,11 +197,11 @@ export function IntegrationsPage() {
       await saveMicrosoftIntegration(form);
       await loadIntegration();
       setIsEditing(false);
-      setSuccess('Credenciales guardadas correctamente.');
+      setSuccess("Credenciales guardadas correctamente.");
     } catch (err: unknown) {
       const msg =
         (err instanceof Error ? err.message : null) ||
-        'No se pudieron guardar las credenciales.';
+        "No se pudieron guardar las credenciales.";
       setError(msg);
     } finally {
       setSaving(false);
@@ -81,7 +209,7 @@ export function IntegrationsPage() {
   };
 
   const handleDelete = async () => {
-    if (!window.confirm('Seguro que deseas eliminar esta integracion?')) return;
+    if (!window.confirm("¿Seguro que deseas eliminar esta integración?")) return;
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -89,11 +217,11 @@ export function IntegrationsPage() {
       await deleteMicrosoftIntegration();
       await loadIntegration();
       setIsEditing(false);
-      setSuccess('Integracion eliminada.');
+      setSuccess("Integración eliminada.");
     } catch (err: unknown) {
       const msg =
         (err instanceof Error ? err.message : null) ||
-        'No se pudo eliminar la integracion.';
+        "No se pudo eliminar la integración.";
       setError(msg);
     } finally {
       setSaving(false);
@@ -110,220 +238,368 @@ export function IntegrationsPage() {
     } catch (err: unknown) {
       const msg =
         (err instanceof Error ? err.message : null) ||
-        'La prueba de conexion fallo.';
+        "La prueba de conexión falló.";
       setError(msg);
     } finally {
       setTesting(false);
     }
   };
 
-  if (loading) {
+  const customProviders = providers.filter((p) => p.isCustom);
+
+  if (loading && providersLoading) {
     return (
       <div className="space-y-4">
-        <div className="h-6 w-48 animate-pulse rounded-lg bg-slate-700" />
-        <div className="h-4 w-64 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
-        <div className="h-32 max-w-xl animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+        <div className="h-8 w-56 animate-pulse rounded-md bg-zinc-200 dark:bg-zinc-800" />
+        <div className="h-44 animate-pulse rounded-lg bg-zinc-200 dark:bg-zinc-800" />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">Integraciones</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Conecta tu tenant Microsoft 365 para consultar incidencias de servicio en tiempo real.</p>
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+            Integraciones y Proveedores
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            Agrega cualquier proveedor de estado cloud (Statuspage, RSS, Atom o JSON API) o conecta integraciones empresariales.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleSyncNow()}
+          disabled={providerSyncing}
+          className="rounded-md border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+        >
+          {providerSyncing ? "Sincronizando..." : "Sincronizar ahora"}
+        </button>
       </div>
 
-      {error && (
-        <div className="flex items-start gap-3 rounded-lg border border-red-900/40 bg-red-950/40 px-4 py-3 text-sm text-red-300">
-          <svg className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          {error}
+      {/* Custom Cloud Providers Section */}
+      <div className="rounded-lg border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              Agregar proveedor de preferencia
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Elige un preset rápido o ingresa la URL del feed/API de estado de cualquier servicio.
+            </p>
+          </div>
+          <span className="tabular-nums rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+            {customProviders.length} personalizado{customProviders.length === 1 ? "" : "s"}
+          </span>
         </div>
-      )}
-      {success && (
-        <div className="flex items-start gap-3 rounded-lg border border-emerald-900/40 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-300">
-          <svg className="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-          {success}
-        </div>
-      )}
 
-      {configured && !isEditing ? (
-        <div className="max-w-2xl overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/80 shadow-lg shadow-slate-950/20">
-          <div className="flex items-center gap-3 border-b border-slate-300 dark:border-slate-700/60 bg-slate-100 dark:bg-slate-800/40 px-6 py-4">
-            <div className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10">
-              <svg className="h-5 w-5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" /></svg>
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Microsoft 365</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Service Health via Microsoft Graph</div>
-            </div>
-            <div className="ml-auto">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-400 ring-1 ring-emerald-500/20">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Conectado
-              </span>
-            </div>
-          </div>
-          <div className="px-6 py-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Tenant ID</div>
-                <div className="mt-1 break-all text-sm text-slate-800 dark:text-slate-200 font-mono">{microsoftTenantId}</div>
-              </div>
-            </div>
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={testing}
-                onClick={handleTest}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-3 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 transition-colors hover:bg-slate-700 hover:text-white disabled:opacity-50"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                {testing ? 'Probando...' : 'Probar conexion'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsEditing(true)}
-                className="inline-flex items-center gap-2 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm font-medium text-blue-400 transition-colors hover:bg-blue-500/20"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                Editar
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleDelete}
-                className="inline-flex items-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-400 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                Desconectar
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="max-w-2xl overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900/80 shadow-lg shadow-slate-950/20">
-          <button
-            type="button"
-            onClick={() => setIsExpanded((v) => !v)}
-            className="flex w-full items-center gap-3 border-b border-slate-300 dark:border-slate-700/60 bg-slate-100 dark:bg-slate-800/40 px-6 py-4 text-left transition-colors hover:bg-slate-100 dark:bg-slate-800/60"
-          >
-            <div className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500/10">
-              <svg className="h-5 w-5 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" /></svg>
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">Configurar Microsoft 365</div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Ingresa las credenciales de tu aplicacion registrada en Azure AD</div>
-            </div>
-            <svg
-              className={`h-5 w-5 shrink-0 text-slate-500 dark:text-slate-400 transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
+        {/* Quick presets */}
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 mr-1">Sugeridos:</span>
+          {PROVIDER_PRESETS.map((preset) => (
+            <button
+              key={preset.name}
+              type="button"
+              onClick={() =>
+                setProviderForm({
+                  name: preset.name,
+                  sourceType: preset.sourceType,
+                  sourceUrl: preset.sourceUrl,
+                  statusPageUrl: preset.statusPageUrl,
+                })
+              }
+              className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:border-blue-500 dark:hover:text-blue-400"
             >
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </button>
-
-          <div
-            className={`overflow-hidden transition-all duration-300 ease-in-out ${isExpanded ? 'max-h-[800px] opacity-100' : 'max-h-0 opacity-0'}`}
-          >
-            <form onSubmit={handleSubmit} className="px-6 py-5 space-y-5">
-            <div>
-              <label htmlFor="microsoftTenantId" className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
-                <svg className="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-                Microsoft Tenant ID
-              </label>
-              <p className="mt-1 text-xs text-slate-500">El dominio o GUID de tu tenant de Azure AD (ej. contoso.onmicrosoft.com)</p>
-              <input
-                id="microsoftTenantId"
-                name="microsoftTenantId"
-                type="text"
-                required
-                value={form.microsoftTenantId}
-                onChange={handleChange}
-                className="mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-600 transition-colors focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500/50"
-                placeholder="contoso.onmicrosoft.com o 550e8400-e29b-41d4-a716-446655440000"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="clientId" className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
-                <svg className="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                Client ID
-              </label>
-              <p className="mt-1 text-xs text-slate-500">Application (client) ID de tu App Registration en Azure AD</p>
-              <input
-                id="clientId"
-                name="clientId"
-                type="text"
-                required
-                value={form.clientId}
-                onChange={handleChange}
-                className="mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-600 transition-colors focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500/50"
-                placeholder="550e8400-e29b-41d4-a716-446655440000"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="clientSecret" className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-200">
-                <svg className="h-4 w-4 text-slate-500 dark:text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                Client Secret
-              </label>
-              <p className="mt-1 text-xs text-slate-500">El secreto generado en Certificates & secrets de tu App Registration</p>
-              <div className="relative mt-2">
-                <input
-                  id="clientSecret"
-                  name="clientSecret"
-                  type={showSecret ? 'text' : 'password'}
-                  required
-                  value={form.clientSecret}
-                  onChange={handleChange}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 py-2.5 pl-3 pr-10 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-600 transition-colors focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500/50"
-                  placeholder="Valor del secreto"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecret((v) => !v)}
-                  className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200"
-                  tabIndex={-1}
-                >
-                  {showSecret ? (
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-3.72 3.72L1 1"/></svg>
-                  ) : (
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                {saving ? 'Guardando...' : configured ? 'Actualizar credenciales' : 'Guardar credenciales'}
-              </button>
-
-              {configured && (
-                <button
-                  type="button"
-                  onClick={() => setIsEditing(false)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 px-5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 transition-colors hover:bg-slate-700 hover:text-white"
-                >
-                  Cancelar
-                </button>
-              )}
-            </div>
-          </form>
-          </div>
+              + {preset.name}
+            </button>
+          ))}
         </div>
-      )}
+
+        {providerError && (
+          <div className="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300">
+            {providerError}
+          </div>
+        )}
+        {providerSuccess && (
+          <div className="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300">
+            {providerSuccess}
+          </div>
+        )}
+
+        <form onSubmit={handleAddProvider} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              Nombre del proveedor
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Ej: Stripe, Railway, AWS..."
+              value={providerForm.name}
+              onChange={(e) => setProviderForm((p) => ({ ...p, name: e.target.value }))}
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              Tipo de fuente
+            </label>
+            <select
+              value={providerForm.sourceType}
+              onChange={(e) => setProviderForm((p) => ({ ...p, sourceType: Number(e.target.value) }))}
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+            >
+              {SOURCE_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+              URL del feed o API de estado
+            </label>
+            <input
+              type="url"
+              required
+              placeholder="https://status.ejemplo.com/api/v2/incidents.json"
+              value={providerForm.sourceUrl}
+              onChange={(e) => setProviderForm((p) => ({ ...p, sourceUrl: e.target.value }))}
+              className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+            />
+          </div>
+
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Página pública (opcional)
+              </label>
+              <input
+                type="url"
+                placeholder="https://status.ejemplo.com"
+                value={providerForm.statusPageUrl}
+                onChange={(e) => setProviderForm((p) => ({ ...p, statusPageUrl: e.target.value }))}
+                className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={providerSaving}
+              className="shrink-0 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:opacity-50"
+            >
+              {providerSaving ? "Agregando..." : "Agregar"}
+            </button>
+          </div>
+        </form>
+
+        {/* Custom providers list */}
+        {customProviders.length > 0 && (
+          <div className="mt-5 divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+            {customProviders.map((p) => (
+              <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <div className="font-medium text-zinc-900 dark:text-zinc-100">{p.name}</div>
+                  <div className="truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                    {p.sourceUrl}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400">
+                    {SOURCE_TYPE_OPTIONS.find((o) => o.value === p.sourceType)?.label ?? "Personalizado"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteProvider(p.id, p.name)}
+                    className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/50"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Microsoft 365 Graph Integration Card */}
+      <div className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <button
+          type="button"
+          onClick={() => setIsExpanded((v) => !v)}
+          className="flex w-full items-center justify-between gap-4 p-5 text-left"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950">
+              <svg className="h-5 w-5" viewBox="0 0 21 21" fill="none">
+                <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+                <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+                <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+                <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+              </svg>
+            </div>
+            <div>
+              <div className="flex items-center gap-2.5">
+                <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                  Microsoft 365 (Microsoft Graph)
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                    configured
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-900/40"
+                      : "bg-zinc-100 text-zinc-600 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${configured ? "bg-emerald-500" : "bg-zinc-400"}`} />
+                  {configured ? "Conectado" : "Opcional"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                Conecta tu tenant de Azure AD para leer Service Health de Microsoft 365.
+              </p>
+            </div>
+          </div>
+          <svg
+            className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+
+        {isExpanded && (
+          <div className="border-t border-zinc-200 p-5 dark:border-zinc-800 space-y-4">
+            {error && (
+              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300">
+                {error}
+              </div>
+            )}
+            {success && (
+              <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300">
+                {success}
+              </div>
+            )}
+
+            {configured && !isEditing ? (
+              <div className="space-y-3">
+                <div className="rounded-md border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-950">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                    Microsoft Tenant ID
+                  </div>
+                  <div className="mt-1 font-mono text-xs text-zinc-800 dark:text-zinc-200">
+                    {microsoftTenantId}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleTest()}
+                    disabled={testing}
+                    className="rounded-md bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    {testing ? "Probando..." : "Probar conexión"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(true)}
+                    className="rounded-md border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    Editar credenciales
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete()}
+                    disabled={saving}
+                    className="rounded-md border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Tenant ID
+                    </label>
+                    <input
+                      type="text"
+                      name="microsoftTenantId"
+                      required
+                      value={form.microsoftTenantId}
+                      onChange={handleChange}
+                      placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                      className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Client ID
+                    </label>
+                    <input
+                      type="text"
+                      name="clientId"
+                      required
+                      value={form.clientId}
+                      onChange={handleChange}
+                      placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                      className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Client Secret
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showSecret ? "text" : "password"}
+                        name="clientSecret"
+                        required
+                        value={form.clientSecret}
+                        onChange={handleChange}
+                        placeholder="••••••••••••••••"
+                        className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 pr-14 font-mono text-xs text-zinc-900 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSecret((v) => !v)}
+                        className="absolute inset-y-0 right-0 px-2.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                      >
+                        {showSecret ? "Ocultar" : "Ver"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="rounded-md bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    {saving ? "Guardando..." : "Guardar credenciales"}
+                  </button>
+                  {isEditing && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(false)}
+                      className="rounded-md border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -20,18 +20,21 @@ export function Card({
 }: CardProps) {
   return (
     <section
-      className={["rounded-xl border border-slate-200 bg-white/80 shadow-lg shadow-slate-200/20 dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-slate-950/20", className ?? ""].join(" ")}
+      className={[
+        "rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900",
+        className ?? "",
+      ].join(" ")}
     >
       {title ? (
         <header
           className={[
-            "flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 dark:border-slate-800",
+            "flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800",
             headerClassName ?? "",
           ].join(" ")}
         >
           <div
             className={[
-              "text-sm font-semibold text-slate-900 dark:text-slate-100",
+              "text-sm font-medium tracking-tight text-zinc-900 dark:text-zinc-100",
               titleClassName ?? "",
             ].join(" ")}
           >

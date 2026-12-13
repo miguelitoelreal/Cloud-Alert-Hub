@@ -119,3 +119,40 @@ export async function translateCloudIncident(
   inFlightTranslations.set(key, request);
   return request;
 }
+
+export interface ManagedCloudProviderDto {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string | null;
+  sourceType: number;
+  sourceUrl: string;
+  statusPageUrl: string;
+  isEnabled: boolean;
+  isCustom: boolean;
+  lastSyncedAt?: string | null;
+}
+
+export interface CreateCustomCloudProviderRequest {
+  name: string;
+  sourceType: number;
+  sourceUrl: string;
+  statusPageUrl?: string;
+  logoUrl?: string;
+}
+
+export async function getManagedCloudProviders(): Promise<ManagedCloudProviderDto[]> {
+  const res = await apiClient.get<ManagedCloudProviderDto[]>("/api/cloud-status/providers");
+  return res.data;
+}
+
+export async function createCustomCloudProvider(
+  payload: CreateCustomCloudProviderRequest,
+): Promise<ManagedCloudProviderDto> {
+  const res = await apiClient.post<ManagedCloudProviderDto>("/api/cloud-status/providers", payload);
+  return res.data;
+}
+
+export async function deleteCustomCloudProvider(id: string): Promise<void> {
+  await apiClient.delete(`/api/cloud-status/providers/${id}`);
+}

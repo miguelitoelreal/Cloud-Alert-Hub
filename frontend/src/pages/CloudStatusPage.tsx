@@ -152,56 +152,6 @@ function RefreshCountdown({
   );
 }
 
-function ProviderFilterChips({
-  providers,
-  selected,
-  onChange,
-}: {
-  providers: { id: string; name: string; slug: string }[];
-  selected: string[];
-  onChange: (value: string[]) => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {providers.map((p) => {
-        const isActive = selected.includes(p.slug);
-        return (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => {
-              if (isActive) {
-                onChange(selected.filter((s) => s !== p.slug));
-              } else {
-                onChange([...selected, p.slug]);
-              }
-            }}
-            className={
-              "rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors " +
-              (isActive
-                ? "border-slate-300 dark:border-slate-600 bg-slate-700 text-white"
-                : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:bg-slate-800 hover:text-slate-800 dark:text-slate-200")
-            }
-            title={isActive ? "Quitar filtro" : "Filtrar por " + p.name}
-          >
-            {p.name}
-          </button>
-        );
-      })}
-      {selected.length > 0 && (
-        <button
-          type="button"
-          onClick={() => onChange([])}
-          className="rounded-full border border-red-900/40 bg-red-900/20 px-2.5 py-1 text-[11px] font-medium text-red-300 hover:bg-red-900/30"
-          title="Limpiar filtros de proveedor"
-        >
-          × Limpiar
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function CloudStatusPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -228,7 +178,7 @@ export function CloudStatusPage() {
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [viewMode, setViewMode] = useLocalStorage<"list" | "map">("cs-viewmode", "list");
-  const [denseMode, setDenseMode] = useLocalStorage("cs-dense-mode", false);
+  const denseMode = false;
   const [selectedRegion, setSelectedRegion] = useState<RegionStats | null>(null);
   const [selectedIncident, setSelectedIncident] = useState<{
     variant: "cloud" | "microsoft";
@@ -243,7 +193,6 @@ export function CloudStatusPage() {
   >({});
   const [msIncidents, setMsIncidents] = useState<MicrosoftGraphIncident[]>([]);
   const [msLoading, setMsLoading] = useState(false);
-  const [msError, setMsError] = useState<string | null>(null);
   const [msIntegrationConfigured, setMsIntegrationConfigured] = useState<
     boolean | null
   >(null);
@@ -262,22 +211,11 @@ export function CloudStatusPage() {
 
   const loadMsIncidents = useCallback(async () => {
     setMsLoading(true);
-    setMsError(null);
     try {
       const data = await getMicrosoftGraphIncidents();
       setMsIncidents(data);
-    } catch (err: unknown) {
-      let msg = "No se pudieron cargar las incidencias de Microsoft 365.";
-      if (err instanceof Error) {
-        if (err.message.includes("401")) {
-          msg = "Sesión expirada. Vuelve a iniciar sesión para ver incidencias de Microsoft 365.";
-        } else if (err.message.includes("400")) {
-          msg = "Integración de Microsoft 365 no configurada. Ve a Integraciones para configurarla.";
-        } else if (err.message.includes("502")) {
-          msg = "Error al conectar con Microsoft Graph. Verifica las credenciales y permisos en Integraciones.";
-        }
-      }
-      setMsError(msg);
+    } catch {
+      setMsIncidents([]);
     } finally {
       setMsLoading(false);
     }
@@ -813,23 +751,29 @@ export function CloudStatusPage() {
         </div>
       </div>
 
-      {/* Barra de filtros compacta */}
-      <div className="flex flex-wrap items-end gap-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-2">
+      {/* Barra de filtros */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200 bg-white p-2.5 dark:border-zinc-800 dark:bg-zinc-900">
         <input
           type="text"
           placeholder="Buscar incidente..."
-          className="w-full sm:w-auto rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-600"
+          className="min-w-[180px] flex-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           title="Buscar"
         />
-        <ProviderFilterChips
-          providers={providers}
-          selected={providerFilter}
-          onChange={setProviderFilter}
-        />
         <select
-          className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+          className="rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
+          value={providerFilter[0] ?? ""}
+          onChange={(e) => setProviderFilter(e.target.value ? [e.target.value] : [])}
+          title="Proveedor"
+        >
+          <option value="">Todos los proveedores</option>
+          {providers.map((p) => (
+            <option key={p.id} value={p.slug}>{p.name}</option>
+          ))}
+        </select>
+        <select
+          className="rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-800 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
           value={severityFilter}
           onChange={(e) => setSeverityFilter(e.target.value)}
           title="Severidad"
@@ -840,43 +784,36 @@ export function CloudStatusPage() {
         </select>
         <input
           type="date"
-          className="max-w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+          className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
           value={dateFrom}
           onChange={(e) => setDateFrom(e.target.value)}
           title="Desde"
         />
         <input
           type="date"
-          className="max-w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-800 dark:text-slate-200"
+          className="rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs text-zinc-800 focus:border-blue-600 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
           value={dateTo}
           onChange={(e) => setDateTo(e.target.value)}
           title="Hasta"
         />
-        <label className="flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs text-slate-700 dark:text-slate-300">
-          <input
-            type="checkbox"
-            className="h-3.5 w-3.5 rounded border-slate-300 dark:border-slate-600"
-            checked={activeOnly}
-            onChange={(e) => setActiveOnly(e.target.checked)}
-          />
-          Solo activos
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            setSearchQuery("");
-            setProviderFilter([]);
-            setSeverityFilter("");
-            setActiveOnly(false);
-            setDateFrom("");
-            setDateTo("");
-            setQuickFilter("all");
-          }}
-          className="rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200"
-          title="Limpiar filtros"
-        >
-          × Limpiar
-        </button>
+        {(searchQuery || providerFilter.length > 0 || severityFilter || activeOnly || dateFrom || dateTo || quickFilter !== "all") && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery("");
+              setProviderFilter([]);
+              setSeverityFilter("");
+              setActiveOnly(false);
+              setDateFrom("");
+              setDateTo("");
+              setQuickFilter("all");
+            }}
+            className="rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            title="Limpiar filtros"
+          >
+            Limpiar
+          </button>
+        )}
         <button
           type="button"
           onClick={() =>
@@ -885,7 +822,7 @@ export function CloudStatusPage() {
               `incidencias_cloud_${new Date().toISOString().slice(0, 10)}.csv`,
             )
           }
-          className="flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200"
+          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
           title="Exportar incidencias filtradas a CSV"
         >
           <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -893,19 +830,7 @@ export function CloudStatusPage() {
           </svg>
           CSV
         </button>
-        <button
-          type="button"
-          onClick={() => setDenseMode((v) => !v)}
-          className={`rounded-md border px-2 py-1.5 text-xs font-medium transition-colors ${
-            denseMode
-              ? "border-blue-700 bg-blue-900/20 text-blue-300"
-              : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:text-slate-200"
-          }`}
-          title={denseMode ? "Desactivar modo compacto" : "Activar modo compacto"}
-        >
-          {denseMode ? "Compacto" : "Normal"}
-        </button>
-        <span className="ml-auto text-xs text-slate-500">
+        <span className="ml-auto tabular-nums text-xs text-zinc-500 dark:text-zinc-400">
           {unifiedIncidents.length} resultados
         </span>
       </div>
@@ -996,11 +921,6 @@ export function CloudStatusPage() {
           </div>
         }
       >
-        {msError && (
-          <div className="mb-3 rounded-md border border-amber-900/30 bg-amber-900/20 px-4 py-2 text-xs text-amber-300">
-            Microsoft 365: {msError}
-          </div>
-        )}
         {isLoading || msLoading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, index) => (

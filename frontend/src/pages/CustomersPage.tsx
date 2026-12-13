@@ -715,10 +715,10 @@ export function CustomersPage() {
 
       {importModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-lg max-h-[80vh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-white">Importar clientes desde CSV</h3>
-            <p className="mt-1 text-sm text-slate-400">
-              Columnas requeridas: <span className="font-mono text-slate-300">empresa, contacto, correo</span>. Opcionales: telefono, tipo, industria, proveedores.
+          <div className="w-full max-w-lg max-h-[80vh] overflow-y-auto rounded-lg border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">Importar clientes desde CSV</h3>
+            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+              Columnas requeridas: <span className="font-mono text-zinc-700 dark:text-zinc-300">empresa, contacto, correo</span>. Opcionales: telefono, tipo, industria, proveedores.
             </p>
 
             {importSuccess ? (
@@ -738,13 +738,13 @@ export function CustomersPage() {
             ) : null}
 
             <div className="mt-4">
-              <div className="text-sm font-medium text-slate-300 mb-2">
-                Registros válidos a importar: <span className="text-white">{importPreview.length}</span>
+              <div className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-2">
+                Registros válidos a importar: <span className="text-zinc-900 dark:text-zinc-50">{importPreview.length}</span>
               </div>
               {importPreview.length > 0 ? (
-                <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-700">
+                <div className="max-h-48 overflow-y-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
                   <table className="min-w-full text-left text-xs">
-                    <thead className="bg-slate-800 text-slate-400 sticky top-0">
+                    <thead className="bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400 sticky top-0">
                       <tr>
                         <th className="px-3 py-2">Empresa</th>
                         <th className="px-3 py-2">Contacto</th>
@@ -752,20 +752,20 @@ export function CustomersPage() {
                         <th className="px-3 py-2">Tipo</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
+                    <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                       {importPreview.map((row, i) => (
                         <tr key={i}>
-                          <td className="px-3 py-2 text-slate-300">{row.companyName}</td>
-                          <td className="px-3 py-2 text-slate-300">{row.contactName}</td>
-                          <td className="px-3 py-2 text-slate-300">{row.contactEmail}</td>
-                          <td className="px-3 py-2 text-slate-300">{CUSTOMER_TYPE_LABELS[row.customerType] ?? "—"}</td>
+                          <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">{row.companyName}</td>
+                          <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">{row.contactName}</td>
+                          <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">{row.contactEmail}</td>
+                          <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">{CUSTOMER_TYPE_LABELS[row.customerType] ?? "—"}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               ) : (
-                <div className="rounded-lg border border-dashed border-slate-700 p-4 text-center text-sm text-slate-500">
+                <div className="rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 p-4 text-center text-sm text-zinc-500">
                   No hay registros válidos para importar.
                 </div>
               )}
@@ -776,7 +776,7 @@ export function CustomersPage() {
                 type="button"
                 onClick={closeImportModal}
                 disabled={isImporting}
-                className="flex-1 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2.5 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                className="flex-1 rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700 disabled:opacity-50"
               >
                 Cerrar
               </button>
@@ -801,7 +801,7 @@ export function CustomersPage() {
                 <svg className="h-5 w-5 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
               </div>
               <div>
-                <h3 className="text-base font-semibold text-white">Eliminar cliente</h3>
+                <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">Eliminar cliente</h3>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
                   ¿Seguro que deseas eliminar este cliente? Esta acción no se puede deshacer.
                 </p>
