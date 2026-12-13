@@ -690,6 +690,10 @@ namespace MonitoringPlatform.API.Controllers
                 slug = $"{baseSlug}-{suffix++}";
             }
 
+            var resolvedLogoUrl = !string.IsNullOrWhiteSpace(request.LogoUrl)
+                ? request.LogoUrl.Trim()
+                : $"https://www.google.com/s2/favicons?domain={sourceUri.Host}&sz=64";
+
             var now = DateTime.UtcNow;
             var provider = new CloudProvider
             {
@@ -697,7 +701,7 @@ namespace MonitoringPlatform.API.Controllers
                 TenantId = _currentUser.TenantId,
                 Name = request.Name.Trim(),
                 Slug = slug,
-                LogoUrl = string.IsNullOrWhiteSpace(request.LogoUrl) ? string.Empty : request.LogoUrl.Trim(),
+                LogoUrl = resolvedLogoUrl,
                 SourceType = sourceType,
                 SourceUrl = sourceUri.ToString(),
                 StatusPageUrl = statusPageUrl,
