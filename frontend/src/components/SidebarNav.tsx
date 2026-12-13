@@ -25,14 +25,6 @@ function IconPlug(props: React.SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
-function IconBriefcase(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <rect x="2" y="7" width="20" height="14" rx="2" ry="2" />
-      <path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" />
-    </svg>
-  );
-}
 function IconAdmin(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
@@ -78,7 +70,6 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/dashboard", label: "Centro de Monitoreo", icon: IconMonitor },
   { to: "/cloud-status/analytics", label: "Analítica Cloud", icon: IconChart },
   { to: "/alert-subscriptions", label: "Suscripciones de Alerta", icon: IconBellRing },
-  { to: "/clientes", label: "Cartera de Clientes", icon: IconBriefcase },
   { to: "/integraciones", label: "Integraciones", icon: IconPlug },
 ];
 

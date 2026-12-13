@@ -1082,11 +1082,11 @@ export function CloudStatusPage() {
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">Total incidencias</div>
               </div>
-              <div className="rounded-xl border border-amber-900/30 bg-amber-900/20 p-3">
-                <div className="text-2xl font-bold text-amber-300">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900/40 dark:bg-amber-950/30">
+                <div className="tabular-nums text-2xl font-bold text-amber-900 dark:text-amber-300">
                   {selectedRegion.activeIncidents}
                 </div>
-                <div className="text-xs text-amber-400">Activas</div>
+                <div className="text-xs text-amber-700 dark:text-amber-400">Activas</div>
               </div>
             </div>
 
@@ -1098,7 +1098,7 @@ export function CloudStatusPage() {
                 {Array.from(selectedRegion.providers).map((p) => (
                   <span
                     key={p}
-                    className="rounded-full bg-blue-900/20 px-2.5 py-1 text-xs font-medium text-blue-300"
+                    className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:border-blue-900/40 dark:bg-blue-950/30 dark:text-blue-300"
                   >
                     {p}
                   </span>

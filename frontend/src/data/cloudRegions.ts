@@ -109,29 +109,84 @@ export const cloudRegionLocations: Record<string, CloudRegionLocation> = {
   "asia-south2": { name: "Delhi", lat: 28.6, lon: 77.2, providers: ["GCP"] },
   "australia-southeast1": { name: "Sydney", lat: -33.8, lon: 151.2, providers: ["GCP"] },
   "australia-southeast2": { name: "Melbourne", lat: -37.8, lon: 144.9, providers: ["GCP"] },
+
+  // Macro-regions & common aliases
+  "north america": { name: "North America", lat: 39.8, lon: -98.5, providers: [] },
+  "south america": { name: "South America", lat: -14.2, lon: -51.9, providers: [] },
+  "latam": { name: "Latin America", lat: -14.2, lon: -51.9, providers: [] },
+  "united states": { name: "United States", lat: 39.8, lon: -98.5, providers: [] },
+  "usa": { name: "United States", lat: 39.8, lon: -98.5, providers: [] },
+  "us": { name: "United States", lat: 39.8, lon: -98.5, providers: [] },
+  "europe": { name: "Europe", lat: 50.1, lon: 8.7, providers: [] },
+  "emea": { name: "EMEA", lat: 50.1, lon: 8.7, providers: [] },
+  "eu": { name: "Europe", lat: 50.1, lon: 8.7, providers: [] },
+  "apac": { name: "Asia Pacific", lat: 1.3, lon: 103.8, providers: [] },
+  "asia": { name: "Asia", lat: 22.3, lon: 114.1, providers: [] },
+  "oceania": { name: "Oceania", lat: -33.8, lon: 151.2, providers: [] },
+  "australia": { name: "Australia", lat: -33.8, lon: 151.2, providers: [] },
+  "middle east": { name: "Middle East", lat: 25.2, lon: 55.3, providers: [] },
+  "africa": { name: "Africa", lat: -26.2, lon: 28.0, providers: [] },
+  "virginia": { name: "N. Virginia", lat: 39.0, lon: -77.0, providers: [] },
+  "frankfurt": { name: "Frankfurt", lat: 50.1, lon: 8.7, providers: [] },
+  "ireland": { name: "Ireland", lat: 53.3, lon: -6.2, providers: [] },
+  "london": { name: "London", lat: 51.5, lon: -0.1, providers: [] },
+  "tokyo": { name: "Tokyo", lat: 35.6, lon: 139.6, providers: [] },
+  "singapore": { name: "Singapore", lat: 1.3, lon: 103.8, providers: [] },
+  "sydney": { name: "Sydney", lat: -33.8, lon: 151.2, providers: [] },
+  "global": { name: "Global", lat: 20.0, lon: 0.0, providers: [] },
+  "worldwide": { name: "Global", lat: 20.0, lon: 0.0, providers: [] },
 };
 
 export function getRegionCoords(region: string | null | undefined): { lat: number; lon: number } | null {
   if (!region) return null;
 
+  const trimmed = region.trim();
+  if (!trimmed) return null;
+
   // Direct match
-  const direct = cloudRegionLocations[region];
+  const direct = cloudRegionLocations[trimmed] ?? cloudRegionLocations[trimmed.toLowerCase()];
   if (direct) return { lat: direct.lat, lon: direct.lon };
 
-  // Try partial match (e.g. "US East (N. Virginia)" might contain "us-east-1")
-  for (const [key, loc] of Object.entries(cloudRegionLocations)) {
-    if (region.toLowerCase().includes(key.toLowerCase())) {
+  // Try partial match (longest key first so "us-east-1" beats "us")
+  const sortedEntries = Object.entries(cloudRegionLocations).sort((a, b) => b[0].length - a[0].length);
+  const lower = trimmed.toLowerCase();
+  for (const [key, loc] of sortedEntries) {
+    if (lower.includes(key.toLowerCase())) {
       return { lat: loc.lat, lon: loc.lon };
     }
   }
 
   // Try matching by common abbreviations
-  const normal = region.toLowerCase().replace(/\s/g, "-");
-  for (const [key, loc] of Object.entries(cloudRegionLocations)) {
-    if (normal.includes(key.toLowerCase()) || key.toLowerCase().includes(normal)) {
+  const normal = lower.replace(/\s+/g, "-");
+  for (const [key, loc] of sortedEntries) {
+    if (normal.includes(key.toLowerCase())) {
       return { lat: loc.lat, lon: loc.lon };
     }
   }
 
   return null;
+}
+
+export function resolveIncidentLocation(
+  region: string | null | undefined,
+  title?: string,
+  description?: string,
+): { lat: number; lon: number; label: string } {
+  const fromRegion = getRegionCoords(region);
+  if (fromRegion) {
+    return { ...fromRegion, label: region!.trim() };
+  }
+
+  const combined = `${title ?? ""} ${description ?? ""}`.toLowerCase();
+  const sortedEntries = Object.entries(cloudRegionLocations)
+    .filter(([key]) => key.length >= 4)
+    .sort((a, b) => b[0].length - a[0].length);
+
+  for (const [key, loc] of sortedEntries) {
+    if (combined.includes(key.toLowerCase())) {
+      return { lat: loc.lat, lon: loc.lon, label: loc.name };
+    }
+  }
+
+  return { lat: 20.0, lon: 0.0, label: "Global" };
 }
