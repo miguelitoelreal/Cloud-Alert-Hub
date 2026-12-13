@@ -1,14 +1,9 @@
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Domain.Enums;
-using Npgsql;
 using MonitoringPlatform.API.Configurations;
 using MonitoringPlatform.API.Hubs;
 using MonitoringPlatform.API.Middlewares;
@@ -17,9 +12,8 @@ using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Application.Services;
 using MonitoringPlatform.Infrastructure.CloudStatus;
-using MonitoringPlatform.Infrastructure.Persistence;
-using MonitoringPlatform.Infrastructure.Persistence.Identity;
-using MonitoringPlatform.Infrastructure.Repositories;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
+using MonitoringPlatform.Infrastructure.Repositories.Firestore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,6 +34,9 @@ builder.Services.Configure<JwtOptions>(
     builder.Configuration.GetSection("Jwt"));
 builder.Services.Configure<EmailOptions>(
     builder.Configuration.GetSection("Email"));
+builder.Services.Configure<FirebaseOptions>(
+    builder.Configuration.GetSection(FirebaseOptions.SectionName));
+builder.Services.AddSingleton<IFirestoreStore, FirestoreStore>();
 
 builder.Services.AddHttpClient("MonitorHttpClient")
     .ConfigureHttpClient((sp, client) =>
@@ -141,64 +138,8 @@ builder.Services.AddCors(options =>
     });
 });
 
-var pgConnectionString = builder.Configuration.GetConnectionString("DefaultConnection")!;
-bool usePostgres = false;
-
-// En desarrollo local, intentar usar PostgreSQL si está disponible, sino SQLite
-// En producción (Render), siempre usar PostgreSQL
-if (builder.Environment.IsDevelopment())
-{
-    try
-    {
-        using var conn = new NpgsqlConnection(pgConnectionString);
-        conn.Open();
-        usePostgres = true;
-        conn.Close();
-    }
-    catch
-    {
-        // No se puede conectar a PostgreSQL, usar SQLite
-        usePostgres = false;
-    }
-}
-else
-{
-    // En producción, siempre PostgreSQL
-    usePostgres = true;
-}
-
-if (usePostgres)
-{
-    builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseNpgsql(pgConnectionString, o =>
-        {
-            o.EnableRetryOnFailure();
-        }));
-}
-else
-{
-    // Usar SQLite en desarrollo local cuando PostgreSQL no esté disponible
-    var sqliteConnectionString = $"Data Source={Path.Combine(builder.Environment.ContentRootPath, "monitoringplatform.db")}";
-    builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseSqlite(sqliteConnectionString));
-}
-
 var jwtOptions = builder.Configuration.GetSection("Jwt").Get<JwtOptions>() ?? new JwtOptions();
 var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.Secret));
-
-builder.Services.AddIdentityCore<ApplicationUser>(options =>
-    {
-        options.User.RequireUniqueEmail = true;
-        options.Password.RequireDigit = true;
-        options.Password.RequireLowercase = true;
-        options.Password.RequireUppercase = false;
-        options.Password.RequireNonAlphanumeric = false;
-        options.Password.RequiredLength = 8;
-    })
-    .AddRoles<IdentityRole<Guid>>()
-    .AddEntityFrameworkStores<AppDbContext>()
-    .AddSignInManager()
-    .AddDefaultTokenProviders();
 
 builder.Services.AddAuthentication(options =>
     {
@@ -238,14 +179,14 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
-builder.Services.AddScoped<IMonitorRepository, MonitorRepository>();
-builder.Services.AddScoped<IMonitorLogRepository, MonitorLogRepository>();
-builder.Services.AddScoped<IDashboardRepository, DashboardRepository>();
-builder.Services.AddScoped<IMonitorExecutionRepository, MonitorExecutionRepository>();
-builder.Services.AddScoped<ICloudStatusRepository, CloudStatusRepository>();
-builder.Services.AddScoped<ICloudStatusIngestionRepository, CloudStatusIngestionRepository>();
-builder.Services.AddScoped<IAlertRuleRepository, AlertRuleRepository>();
-builder.Services.AddScoped<IAlertHistoryRepository, AlertHistoryRepository>();
+builder.Services.AddScoped<IMonitorRepository, FirestoreMonitorRepository>();
+builder.Services.AddScoped<IMonitorLogRepository, FirestoreMonitorLogRepository>();
+builder.Services.AddScoped<IDashboardRepository, FirestoreDashboardRepository>();
+builder.Services.AddScoped<IMonitorExecutionRepository, FirestoreMonitorExecutionRepository>();
+builder.Services.AddScoped<ICloudStatusRepository, FirestoreCloudStatusRepository>();
+builder.Services.AddScoped<ICloudStatusIngestionRepository, FirestoreCloudStatusIngestionRepository>();
+builder.Services.AddScoped<IAlertRuleRepository, FirestoreAlertRuleRepository>();
+builder.Services.AddScoped<IAlertHistoryRepository, FirestoreAlertHistoryRepository>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IAlertNotificationService, AlertNotificationService>();
 builder.Services.AddScoped<ICurrentUserContext, CurrentUserContext>();
@@ -272,19 +213,18 @@ builder.Services.AddScoped<IEmailTemplateRenderer, EmailTemplateRenderer>();
 builder.Services.AddScoped<INotificationDispatcher, NotificationDispatcher>();
 builder.Services.AddHostedService<SummaryDigestBackgroundService>();
 
-// Cloud Status Enterprise repositories
-builder.Services.AddScoped<ICloudIncidentEventRepository, CloudIncidentEventRepository>();
-builder.Services.AddScoped<ICloudIncidentGroupRepository, CloudIncidentGroupRepository>();
-builder.Services.AddScoped<ICloudIncidentImpactRepository, CloudIncidentImpactRepository>();
-builder.Services.AddScoped<ICloudAlertSubscriptionRepository, CloudAlertSubscriptionRepository>();
-builder.Services.AddScoped<ITenantStatusPageSettingsRepository, TenantStatusPageSettingsRepository>();
-builder.Services.AddScoped<IServiceDependencyRepository, ServiceDependencyRepository>();
-builder.Services.AddScoped<ISlaDefinitionRepository, SlaDefinitionRepository>();
-builder.Services.AddScoped<ISlaReportRepository, SlaReportRepository>();
-builder.Services.AddScoped<IAutomationRuleRepository, AutomationRuleRepository>();
-builder.Services.AddScoped<INotificationChannelConfigRepository, NotificationChannelConfigRepository>();
-builder.Services.AddScoped<ICloudProviderUptimeSnapshotRepository, CloudProviderUptimeSnapshotRepository>();
-builder.Services.AddScoped<ICloudStatusEventLogRepository, CloudStatusEventLogRepository>();
+builder.Services.AddScoped<ICloudIncidentEventRepository, FirestoreCloudIncidentEventRepository>();
+builder.Services.AddScoped<ICloudIncidentGroupRepository, FirestoreCloudIncidentGroupRepository>();
+builder.Services.AddScoped<ICloudIncidentImpactRepository, FirestoreCloudIncidentImpactRepository>();
+builder.Services.AddScoped<ICloudAlertSubscriptionRepository, FirestoreCloudAlertSubscriptionRepository>();
+builder.Services.AddScoped<ITenantStatusPageSettingsRepository, FirestoreTenantStatusPageSettingsRepository>();
+builder.Services.AddScoped<IServiceDependencyRepository, FirestoreServiceDependencyRepository>();
+builder.Services.AddScoped<ISlaDefinitionRepository, FirestoreSlaDefinitionRepository>();
+builder.Services.AddScoped<ISlaReportRepository, FirestoreSlaReportRepository>();
+builder.Services.AddScoped<IAutomationRuleRepository, FirestoreAutomationRuleRepository>();
+builder.Services.AddScoped<INotificationChannelConfigRepository, FirestoreNotificationChannelConfigRepository>();
+builder.Services.AddScoped<ICloudProviderUptimeSnapshotRepository, FirestoreCloudProviderUptimeSnapshotRepository>();
+builder.Services.AddScoped<ICloudStatusEventLogRepository, FirestoreCloudStatusEventLogRepository>();
 
 // Cloud Status Enterprise services
 builder.Services.AddScoped<ICloudIncidentCorrelationService, MonitoringPlatform.API.Services.CloudIncidentCorrelationService>();
@@ -297,125 +237,38 @@ builder.Services.AddHostedService<CloudProviderUptimeSnapshotBackgroundService>(
 
 var app = builder.Build();
 
-static async Task EnsureCloudProvidersAsync(AppDbContext db, IOptions<CloudStatusOptions> cloudOptions)
-{
-    try
-    {
-        if (!cloudOptions.Value.Enabled || cloudOptions.Value.Providers.Count == 0)
-        {
-            Console.WriteLine("[Startup] Cloud status is disabled or no providers configured.");
-            return;
-        }
-
-        // Check if system tenant exists
-        const string systemTenantSlug = "system-cloud-status";
-        var systemTenant = await db.Tenants.FirstOrDefaultAsync(t => t.Slug == systemTenantSlug);
-        if (systemTenant == null)
-        {
-            systemTenant = new Tenant
-            {
-                Id = Guid.NewGuid(),
-                Name = "System Cloud Status",
-                Slug = systemTenantSlug,
-                CreatedAtUtc = DateTime.UtcNow,
-            };
-            db.Tenants.Add(systemTenant);
-            await db.SaveChangesAsync();
-            Console.WriteLine($"[Startup] Created system tenant: {systemTenant.Id}");
-        }
-
-        // Get existing providers for system tenant
-        var existingProviders = await db.CloudProviders
-            .Where(p => p.TenantId == systemTenant.Id)
-            .ToListAsync();
-
-        var now = DateTime.UtcNow;
-        var configuredSlugs = cloudOptions.Value.Providers.Select(p => p.Slug).ToHashSet();
-
-        // Update or create providers from configuration
-        foreach (var providerConfig in cloudOptions.Value.Providers)
-        {
-            var existing = existingProviders.FirstOrDefault(p => p.Slug == providerConfig.Slug);
-            
-            if (existing != null)
-            {
-                // Update existing provider
-                existing.Name = providerConfig.Name;
-                existing.LogoUrl = providerConfig.LogoUrl;
-                existing.SourceType = providerConfig.SourceType;
-                existing.SourceUrl = providerConfig.SourceUrl;
-                existing.StatusPageUrl = providerConfig.StatusPageUrl;
-                existing.MetadataJson = providerConfig.MetadataJson;
-                existing.IsEnabled = providerConfig.IsEnabled;
-                existing.UpdatedAt = now;
-                Console.WriteLine($"[Startup] Updated provider: {providerConfig.Name} ({providerConfig.Slug})");
-            }
-            else
-            {
-                // Create new provider
-                var provider = new CloudProvider
-                {
-                    Id = Guid.NewGuid(),
-                    TenantId = systemTenant.Id,
-                    Name = providerConfig.Name,
-                    Slug = providerConfig.Slug,
-                    LogoUrl = providerConfig.LogoUrl,
-                    SourceType = providerConfig.SourceType,
-                    SourceUrl = providerConfig.SourceUrl,
-                    StatusPageUrl = providerConfig.StatusPageUrl,
-                    MetadataJson = providerConfig.MetadataJson,
-                    IsEnabled = providerConfig.IsEnabled,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                };
-                db.CloudProviders.Add(provider);
-                Console.WriteLine($"[Startup] Added provider: {provider.Name} ({provider.Slug})");
-            }
-        }
-
-        // Remove providers that are no longer in configuration
-        foreach (var existing in existingProviders)
-        {
-            if (!configuredSlugs.Contains(existing.Slug))
-            {
-                db.CloudProviders.Remove(existing);
-                Console.WriteLine($"[Startup] Removed provider: {existing.Name} ({existing.Slug})");
-            }
-        }
-
-        await db.SaveChangesAsync();
-        Console.WriteLine($"[Startup] Synced {cloudOptions.Value.Providers.Count} cloud providers for system tenant");
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"[Startup] Cloud providers init failed: {ex.Message}");
-        Console.WriteLine($"[Startup] Stack trace: {ex.StackTrace}");
-    }
-}
-
-// Create or migrate database schema automatically on startup (required for Docker/Render deploys)
 try
 {
     using var scope = app.Services.CreateScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var cloudOptions = scope.ServiceProvider.GetRequiredService<IOptions<CloudStatusOptions>>();
-    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+    if (cloudOptions.Value.Enabled && cloudOptions.Value.Providers.Count > 0)
+    {
+        var ingestionRepo = scope.ServiceProvider.GetRequiredService<ICloudStatusIngestionRepository>();
+        var seeds = cloudOptions.Value.Providers.Select(p => new CloudProviderSeedDto
+        {
+            Name = p.Name,
+            Slug = p.Slug,
+            LogoUrl = p.LogoUrl,
+            SourceType = p.SourceType,
+            SourceUrl = p.SourceUrl,
+            StatusPageUrl = p.StatusPageUrl,
+            MetadataJson = p.MetadataJson,
+            IsEnabled = p.IsEnabled,
+        }).ToList();
+        await ingestionRepo.SyncProvidersAsync(seeds, CancellationToken.None);
+    }
 
-    logger.LogInformation("Applying database migrations...");
-    db.Database.Migrate();
-    logger.LogInformation("Database migrations applied successfully.");
+    await MonitoringPlatform.API.Services.DemoSeedService.SeedIfEnabledAsync(
+        scope.ServiceProvider,
+        builder.Configuration);
 
-    // Asegurar que columnas nuevas existan en bases de datos deployadas previamente
-    await DbSchemaInitializer.EnsureLatencyColumnsAsync(db);
-    await DbSchemaInitializer.EnsurePostgresBooleanColumnsAsync(db);
-
-    // Inicializar proveedores cloud en producción
-    await EnsureCloudProvidersAsync(db, cloudOptions);
+    await MonitoringPlatform.API.Services.DeclarativeConfigService.ApplyIfPresentAsync(
+        scope.ServiceProvider,
+        builder.Configuration);
 }
 catch (Exception ex)
 {
-    Console.WriteLine($"[Startup] Database init failed: {ex.Message}");
-    Console.WriteLine($"[Startup] Stack trace: {ex.StackTrace}");
+    Console.WriteLine($"[Startup] Firestore cloud providers sync failed: {ex.Message}");
 }
 
 app.UseCors(CorsPolicyName);

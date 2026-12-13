@@ -1,12 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Controllers
 {
@@ -19,7 +18,7 @@ namespace MonitoringPlatform.API.Controllers
         private readonly IAlertHistoryRepository _historyRepository;
         private readonly ICurrentUserContext _currentUser;
         private readonly UserAlertPreferenceService _preferenceService;
-        private readonly AppDbContext _dbContext;
+        private readonly IFirestoreStore _store;
         private readonly IEmailService _emailService;
         private readonly IEmailTemplateRenderer _templateRenderer;
 
@@ -28,7 +27,7 @@ namespace MonitoringPlatform.API.Controllers
             IAlertHistoryRepository historyRepository,
             ICurrentUserContext currentUser,
             UserAlertPreferenceService preferenceService,
-            AppDbContext dbContext,
+            IFirestoreStore store,
             IEmailService emailService,
             IEmailTemplateRenderer templateRenderer)
         {
@@ -36,7 +35,7 @@ namespace MonitoringPlatform.API.Controllers
             _historyRepository = historyRepository;
             _currentUser = currentUser;
             _preferenceService = preferenceService;
-            _dbContext = dbContext;
+            _store = store;
             _emailService = emailService;
             _templateRenderer = templateRenderer;
         }
@@ -106,19 +105,25 @@ namespace MonitoringPlatform.API.Controllers
         [HttpGet("cloud-providers")]
         public async Task<IActionResult> GetCloudProviders(CancellationToken cancellationToken)
         {
-            var systemTenant = await _dbContext.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Slug == "system-cloud-status", cancellationToken);
-            var systemTenantId = systemTenant?.Id ?? Guid.Empty;
+            var systemTenants = await _store.QueryAsync<Tenant>(
+                FirestoreCollections.Tenants,
+                t => t.Slug == "system-cloud-status",
+                cancellationToken);
+            var systemTenantId = systemTenants.FirstOrDefault()?.Id ?? Guid.Empty;
 
-            var providers = await _dbContext.CloudProviders
-                .AsNoTracking()
-                .Where(c => c.IsEnabled && (c.TenantId == _currentUser.TenantId || (c.TenantId == systemTenantId && c.SourceType != MonitoringPlatform.Domain.Enums.CloudStatusSourceType.MicrosoftGraphServiceHealth)))
+            var enabledProviders = await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                c => c.IsEnabled && (c.TenantId == _currentUser.TenantId || (c.TenantId == systemTenantId && c.SourceType != CloudStatusSourceType.MicrosoftGraphServiceHealth)),
+                cancellationToken);
+
+            var providers = enabledProviders
                 .OrderBy(c => c.Name)
                 .Select(c => new CloudProviderOptionDto
                 {
                     Id = c.Id,
                     Name = c.Name,
                 })
-                .ToListAsync(cancellationToken);
+                .ToList();
             return Ok(providers);
         }
 
@@ -131,13 +136,17 @@ namespace MonitoringPlatform.API.Controllers
                 return BadRequest(new { message = "Tienes desactivadas las alertas por email. Actívalas en preferencias para recibir la prueba." });
             }
 
-            var user = await _dbContext.Users.AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == _currentUser.UserId, cancellationToken);
+            var user = await _store.GetByIdAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                _currentUser.UserId.ToString(),
+                cancellationToken);
 
             if (user == null) return NotFound();
 
-            var tenant = await _dbContext.Tenants.AsNoTracking()
-                .FirstOrDefaultAsync(t => t.Id == _currentUser.TenantId, cancellationToken);
+            var tenant = await _store.GetByIdAsync<Tenant>(
+                FirestoreCollections.Tenants,
+                _currentUser.TenantId.ToString(),
+                cancellationToken);
 
             // Auto-select alert type based on user preferences
             var alertType = request.Type?.ToLowerInvariant() ?? "auto";
@@ -158,14 +167,15 @@ namespace MonitoringPlatform.API.Controllers
 
             // Get selected cloud provider names (global system providers, no tenant filter)
             var selectedProviderIds = pref.SelectedCloudProviderIds ?? new List<Guid>();
+            var selectedProviderSet = selectedProviderIds.ToHashSet();
             var providerNames = new List<string>();
             if (selectedProviderIds.Any())
             {
-                providerNames = await _dbContext.CloudProviders
-                    .AsNoTracking()
-                    .Where(p => selectedProviderIds.Contains(p.Id))
-                    .Select(p => p.Name)
-                    .ToListAsync(cancellationToken);
+                var matchingProviders = await _store.QueryAsync<CloudProvider>(
+                    FirestoreCollections.CloudProviders,
+                    p => selectedProviderSet.Contains(p.Id),
+                    cancellationToken);
+                providerNames = matchingProviders.Select(p => p.Name).ToList();
             }
 
             // Try to get a real active incident from selected providers
@@ -174,20 +184,18 @@ namespace MonitoringPlatform.API.Controllers
             {
                 // Log diagnostic info
                 Console.WriteLine($"[TestAlert] Selected provider IDs: {string.Join(", ", selectedProviderIds)}");
-                var allActive = await _dbContext.CloudIncidents
-                    .AsNoTracking()
-                    .Where(i => i.IsActive)
-                    .Select(i => new { i.Id, i.CloudProviderId, i.Title })
-                    .ToListAsync(cancellationToken);
+                var allActive = await _store.QueryAsync<CloudIncident>(
+                    FirestoreCollections.CloudIncidents,
+                    i => i.IsActive,
+                    cancellationToken);
                 Console.WriteLine($"[TestAlert] Total active incidents in DB: {allActive.Count}");
                 foreach (var inc in allActive)
                     Console.WriteLine($"[TestAlert]   Incident: {inc.Title} | ProviderId: {inc.CloudProviderId}");
 
-                realIncident = await _dbContext.CloudIncidents
-                    .AsNoTracking()
-                    .Where(i => selectedProviderIds.Contains(i.CloudProviderId) && i.IsActive)
+                realIncident = allActive
+                    .Where(i => selectedProviderSet.Contains(i.CloudProviderId))
                     .OrderByDescending(i => i.OccurredAt)
-                    .FirstOrDefaultAsync(cancellationToken);
+                    .FirstOrDefault();
                 Console.WriteLine($"[TestAlert] Found matching real incident: {realIncident is not null}");
             }
             else

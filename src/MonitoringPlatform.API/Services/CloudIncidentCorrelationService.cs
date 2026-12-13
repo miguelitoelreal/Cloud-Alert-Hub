@@ -1,8 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
@@ -25,14 +24,14 @@ namespace MonitoringPlatform.API.Services
             "pero", "sus", "le", "ya", "o", "este", "si", "porque", "esta",
         };
 
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
         private readonly ICloudIncidentGroupRepository _groupRepository;
 
         public CloudIncidentCorrelationService(
-            AppDbContext context,
+            IFirestoreStore store,
             ICloudIncidentGroupRepository groupRepository)
         {
-            _context = context;
+            _store = store;
             _groupRepository = groupRepository;
         }
 
@@ -41,15 +40,21 @@ namespace MonitoringPlatform.API.Services
             CancellationToken cancellationToken = default)
         {
             var since = DateTime.UtcNow.AddDays(-7);
-            var activeIncidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(i => i.IsActive && i.OccurredAt >= since)
-                .Include(i => i.CloudProvider)
-                .ToListAsync(cancellationToken);
+            var activeIncidents = (await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.IsActive && i.OccurredAt >= since,
+                cancellationToken)).ToList();
 
             if (activeIncidents.Count < 2)
             {
                 return [];
+            }
+
+            var providersById = (await _store.GetAllAsync<CloudProvider>(FirestoreCollections.CloudProviders, cancellationToken))
+                .ToDictionary(p => p.Id);
+            foreach (var incident in activeIncidents)
+            {
+                incident.CloudProvider ??= providersById.GetValueOrDefault(incident.CloudProviderId);
             }
 
             var correlations = BuildCorrelations(activeIncidents);
@@ -86,22 +91,32 @@ namespace MonitoringPlatform.API.Services
             CancellationToken cancellationToken = default)
         {
             var since = DateTime.UtcNow.AddMinutes(-TemporalWindowMinutes);
-            var recentIncidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(i => i.CreatedAt >= since || i.UpdatedAt >= since)
-                .Include(i => i.CloudProvider)
-                .ToListAsync(cancellationToken);
+            var recentIncidents = (await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.CreatedAt >= since || i.UpdatedAt >= since,
+                cancellationToken)).ToList();
 
             if (recentIncidents.Count == 0)
             {
                 return;
             }
 
-            var activeIncidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(i => i.IsActive && i.OccurredAt >= DateTime.UtcNow.AddDays(-7))
-                .Include(i => i.CloudProvider)
-                .ToListAsync(cancellationToken);
+            var activeSince = DateTime.UtcNow.AddDays(-7);
+            var activeIncidents = (await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.IsActive && i.OccurredAt >= activeSince,
+                cancellationToken)).ToList();
+
+            var providersById = (await _store.GetAllAsync<CloudProvider>(FirestoreCollections.CloudProviders, cancellationToken))
+                .ToDictionary(p => p.Id);
+            foreach (var incident in recentIncidents)
+            {
+                incident.CloudProvider ??= providersById.GetValueOrDefault(incident.CloudProviderId);
+            }
+            foreach (var incident in activeIncidents)
+            {
+                incident.CloudProvider ??= providersById.GetValueOrDefault(incident.CloudProviderId);
+            }
 
             var correlations = BuildCorrelations(activeIncidents, recentIncidents);
             var groups = FormGroups(correlations);
@@ -275,21 +290,20 @@ namespace MonitoringPlatform.API.Services
 
                 await _groupRepository.AddAsync(group, cancellationToken);
 
-                foreach (var incident in incidents)
+                var correlations = incidents.Select(incident => new CloudIncidentCorrelation
                 {
-                    var correlation = new CloudIncidentCorrelation
-                    {
-                        Id = Guid.NewGuid(),
-                        GroupId = group.Id,
-                        CloudIncidentId = incident.Id,
-                        CorrelationScore = 50,
-                        CorrelationReason = "Automatic correlation by region, services or keywords",
-                        CreatedAt = DateTime.UtcNow,
-                    };
-                    _context.CloudIncidentCorrelations.Add(correlation);
-                }
+                    Id = Guid.NewGuid(),
+                    GroupId = group.Id,
+                    CloudIncidentId = incident.Id,
+                    CorrelationScore = 50,
+                    CorrelationReason = "Automatic correlation by region, services or keywords",
+                    CreatedAt = DateTime.UtcNow,
+                }).ToList();
 
-                await _context.SaveChangesAsync(cancellationToken);
+                await _store.UpsertBatchAsync(
+                    FirestoreCollections.CloudIncidentCorrelations,
+                    correlations.Select(c => (c.Id.ToString(), c)),
+                    cancellationToken);
             }
         }
 

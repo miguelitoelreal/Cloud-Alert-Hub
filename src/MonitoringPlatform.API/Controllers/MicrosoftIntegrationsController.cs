@@ -2,10 +2,9 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs.Microsoft;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Domain.Enums;
@@ -17,18 +16,18 @@ namespace MonitoringPlatform.API.Controllers;
 [Authorize]
 public class MicrosoftIntegrationsController : ControllerBase
 {
-    private readonly AppDbContext _context;
+    private readonly IFirestoreStore _store;
     private readonly ICurrentUserContext _currentUser;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly MicrosoftGraphTenantService _graphService;
 
     public MicrosoftIntegrationsController(
-        AppDbContext context,
+        IFirestoreStore store,
         ICurrentUserContext currentUser,
         IHttpClientFactory httpClientFactory,
         MicrosoftGraphTenantService graphService)
     {
-        _context = context;
+        _store = store;
         _currentUser = currentUser;
         _httpClientFactory = httpClientFactory;
         _graphService = graphService;
@@ -42,9 +41,10 @@ public class MicrosoftIntegrationsController : ControllerBase
             return Unauthorized();
         }
 
-        var integration = await _context.MicrosoftIntegrations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.TenantId == _currentUser.TenantId);
+        var integrations = await _store.QueryAsync<MicrosoftIntegration>(
+            FirestoreCollections.MicrosoftIntegrations,
+            x => x.TenantId == _currentUser.TenantId);
+        var integration = integrations.FirstOrDefault();
 
         if (integration == null)
         {
@@ -77,8 +77,10 @@ public class MicrosoftIntegrationsController : ControllerBase
             return BadRequest("Todos los campos son obligatorios.");
         }
 
-        var integration = await _context.MicrosoftIntegrations
-            .FirstOrDefaultAsync(x => x.TenantId == _currentUser.TenantId);
+        var integrations = await _store.QueryAsync<MicrosoftIntegration>(
+            FirestoreCollections.MicrosoftIntegrations,
+            x => x.TenantId == _currentUser.TenantId);
+        var integration = integrations.FirstOrDefault();
 
         if (integration == null)
         {
@@ -88,15 +90,16 @@ public class MicrosoftIntegrationsController : ControllerBase
                 TenantId = _currentUser.TenantId,
                 CreatedAtUtc = DateTime.UtcNow
             };
-
-            _context.MicrosoftIntegrations.Add(integration);
         }
 
         integration.MicrosoftTenantId = request.MicrosoftTenantId.Trim();
         integration.ClientId = request.ClientId.Trim();
         integration.ClientSecret = request.ClientSecret.Trim();
 
-        await _context.SaveChangesAsync();
+        await _store.UpsertAsync(
+            FirestoreCollections.MicrosoftIntegrations,
+            integration.Id.ToString(),
+            integration);
 
         // Ensure CloudProviders exist for this tenant so the ingestion background service picks them up
         await EnsureMicrosoftCloudProvidersAsync(_currentUser.TenantId);
@@ -109,14 +112,14 @@ public class MicrosoftIntegrationsController : ControllerBase
         var now = DateTime.UtcNow;
         var microsoftSlugs = new[] { "microsoft-365", "power-platform" };
 
-        var existingSlugs = await _context.CloudProviders
-            .Where(x => x.TenantId == tenantId && microsoftSlugs.Contains(x.Slug))
-            .Select(x => x.Slug)
-            .ToListAsync();
+        var existingProviders = (await _store.QueryAsync<CloudProvider>(
+            FirestoreCollections.CloudProviders,
+            x => x.TenantId == tenantId && microsoftSlugs.Contains(x.Slug)))
+            .ToDictionary(x => x.Slug);
 
-        if (!existingSlugs.Contains("microsoft-365"))
+        if (!existingProviders.TryGetValue("microsoft-365", out var m365))
         {
-            _context.CloudProviders.Add(new CloudProvider
+            m365 = new CloudProvider
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenantId,
@@ -129,19 +132,19 @@ public class MicrosoftIntegrationsController : ControllerBase
                 IsEnabled = true,
                 CreatedAt = now,
                 UpdatedAt = now,
-            });
+            };
         }
         else
         {
-            var m365 = await _context.CloudProviders
-                .FirstAsync(x => x.TenantId == tenantId && x.Slug == "microsoft-365");
             m365.IsEnabled = true;
             m365.UpdatedAt = now;
         }
 
-        if (!existingSlugs.Contains("power-platform"))
+        await _store.UpsertAsync(FirestoreCollections.CloudProviders, m365.Id.ToString(), m365);
+
+        if (!existingProviders.TryGetValue("power-platform", out var pp))
         {
-            _context.CloudProviders.Add(new CloudProvider
+            pp = new CloudProvider
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenantId,
@@ -154,17 +157,15 @@ public class MicrosoftIntegrationsController : ControllerBase
                 IsEnabled = true,
                 CreatedAt = now,
                 UpdatedAt = now,
-            });
+            };
         }
         else
         {
-            var pp = await _context.CloudProviders
-                .FirstAsync(x => x.TenantId == tenantId && x.Slug == "power-platform");
             pp.IsEnabled = true;
             pp.UpdatedAt = now;
         }
 
-        await _context.SaveChangesAsync();
+        await _store.UpsertAsync(FirestoreCollections.CloudProviders, pp.Id.ToString(), pp);
     }
 
     [HttpDelete]
@@ -175,32 +176,36 @@ public class MicrosoftIntegrationsController : ControllerBase
             return Unauthorized();
         }
 
-        var integration = await _context.MicrosoftIntegrations
-            .FirstOrDefaultAsync(x => x.TenantId == _currentUser.TenantId);
+        var integrations = await _store.QueryAsync<MicrosoftIntegration>(
+            FirestoreCollections.MicrosoftIntegrations,
+            x => x.TenantId == _currentUser.TenantId);
+        var integration = integrations.FirstOrDefault();
 
         if (integration == null)
         {
             return NotFound();
         }
 
-        _context.MicrosoftIntegrations.Remove(integration);
-        await _context.SaveChangesAsync();
+        await _store.DeleteAsync(
+            FirestoreCollections.MicrosoftIntegrations,
+            integration.Id.ToString());
 
         // Disable associated CloudProviders and resolve their active incidents
         var now = DateTime.UtcNow;
         var microsoftSlugs = new[] { "microsoft-365", "power-platform" };
-        var providers = await _context.CloudProviders
-            .Where(x => x.TenantId == _currentUser.TenantId && microsoftSlugs.Contains(x.Slug))
-            .ToListAsync();
+        var providers = await _store.QueryAsync<CloudProvider>(
+            FirestoreCollections.CloudProviders,
+            x => x.TenantId == _currentUser.TenantId && microsoftSlugs.Contains(x.Slug));
 
         foreach (var provider in providers)
         {
             provider.IsEnabled = false;
             provider.UpdatedAt = now;
+            await _store.UpsertAsync(FirestoreCollections.CloudProviders, provider.Id.ToString(), provider);
 
-            var activeIncidents = await _context.CloudIncidents
-                .Where(x => x.CloudProviderId == provider.Id && x.IsActive)
-                .ToListAsync();
+            var activeIncidents = await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                x => x.CloudProviderId == provider.Id && x.IsActive);
 
             foreach (var inc in activeIncidents)
             {
@@ -211,9 +216,14 @@ public class MicrosoftIntegrationsController : ControllerBase
                 inc.LastUpdatedAt = providerTime;
                 inc.UpdatedAt = now;
             }
-        }
 
-        await _context.SaveChangesAsync();
+            if (activeIncidents.Count > 0)
+            {
+                await _store.UpsertBatchAsync(
+                    FirestoreCollections.CloudIncidents,
+                    activeIncidents.Select(inc => (inc.Id.ToString(), inc)));
+            }
+        }
 
         return NoContent();
     }
@@ -226,9 +236,10 @@ public class MicrosoftIntegrationsController : ControllerBase
             return Unauthorized();
         }
 
-        var integration = await _context.MicrosoftIntegrations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.TenantId == _currentUser.TenantId);
+        var integrations = await _store.QueryAsync<MicrosoftIntegration>(
+            FirestoreCollections.MicrosoftIntegrations,
+            x => x.TenantId == _currentUser.TenantId);
+        var integration = integrations.FirstOrDefault();
 
         if (integration == null)
         {
@@ -280,9 +291,10 @@ public class MicrosoftIntegrationsController : ControllerBase
             return Unauthorized();
         }
 
-        var integration = await _context.MicrosoftIntegrations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.TenantId == _currentUser.TenantId);
+        var integrations = await _store.QueryAsync<MicrosoftIntegration>(
+            FirestoreCollections.MicrosoftIntegrations,
+            x => x.TenantId == _currentUser.TenantId);
+        var integration = integrations.FirstOrDefault();
 
         if (integration == null)
         {

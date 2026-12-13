@@ -1,28 +1,27 @@
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
     public class HealthScoreService : IHealthScoreService
     {
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
 
-        public HealthScoreService(AppDbContext context)
+        public HealthScoreService(IFirestoreStore store)
         {
-            _context = context;
+            _store = store;
         }
 
         public async Task<decimal> CalculateTenantScoreAsync(
             Guid tenantId,
             CancellationToken cancellationToken = default)
         {
-            var monitors = await _context.Monitors
-                .AsNoTracking()
-                .Where(m => m.TenantId == tenantId)
-                .ToListAsync(cancellationToken);
+            var monitors = await _store.QueryAsync<MonitoringPlatform.Domain.Entities.Monitor>(
+                FirestoreCollections.Monitors,
+                m => m.TenantId == tenantId,
+                cancellationToken);
 
             if (monitors.Count == 0)
             {
@@ -34,9 +33,10 @@ namespace MonitoringPlatform.API.Services
             var onlineCount = monitors.Count(m => m.Status == MonitorStatus.Online);
             var uptimeScore = (decimal)onlineCount / monitors.Count * 100;
 
-            var criticalCloudCount = await _context.CloudIncidents
-                .AsNoTracking()
-                .CountAsync(i => i.IsActive && i.Severity == CloudIncidentSeverity.Critical, cancellationToken);
+            var criticalCloudCount = (await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.IsActive && i.Severity == CloudIncidentSeverity.Critical,
+                cancellationToken)).Count;
             var cloudScore = Math.Max(0m, 100m - criticalCloudCount * 10m);
 
             var mttrScore = await CalculateMttrScoreAsync(monitorIds, cancellationToken);
@@ -61,11 +61,13 @@ namespace MonitoringPlatform.API.Services
             CancellationToken cancellationToken)
         {
             var since = DateTime.UtcNow.AddDays(-7);
-            var logs = await _context.MonitorLogs
-                .AsNoTracking()
-                .Where(l => monitorIds.Contains(l.MonitorId) && l.CheckedAt >= since)
+            var monitorIdSet = monitorIds.ToHashSet();
+            var logs = (await _store.QueryAsync<MonitorLog>(
+                    FirestoreCollections.MonitorLogs,
+                    l => monitorIdSet.Contains(l.MonitorId) && l.CheckedAt >= since,
+                    cancellationToken))
                 .OrderBy(l => l.CheckedAt)
-                .ToListAsync(cancellationToken);
+                .ToList();
 
             if (logs.Count == 0)
             {
@@ -111,10 +113,11 @@ namespace MonitoringPlatform.API.Services
             CancellationToken cancellationToken)
         {
             var since = DateTime.UtcNow.AddDays(-1);
-            var recentLogs = await _context.MonitorLogs
-                .AsNoTracking()
-                .Where(l => monitorIds.Contains(l.MonitorId) && l.CheckedAt >= since)
-                .ToListAsync(cancellationToken);
+            var monitorIdSet = monitorIds.ToHashSet();
+            var recentLogs = await _store.QueryAsync<MonitorLog>(
+                FirestoreCollections.MonitorLogs,
+                l => monitorIdSet.Contains(l.MonitorId) && l.CheckedAt >= since,
+                cancellationToken);
 
             if (recentLogs.Count == 0)
             {

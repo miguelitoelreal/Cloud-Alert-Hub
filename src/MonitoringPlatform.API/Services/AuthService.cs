@@ -1,10 +1,10 @@
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using FirebaseAdmin;
+using FirebaseAdmin.Auth;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
-using MonitoringPlatform.Infrastructure.Persistence.Identity;
-using System.Text.RegularExpressions;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
@@ -12,22 +12,16 @@ namespace MonitoringPlatform.API.Services
     {
         private const string DefaultRole = "User";
 
-        private readonly UserManager<ApplicationUser> _userManager;
-        private readonly RoleManager<IdentityRole<Guid>> _roleManager;
-        private readonly AppDbContext _dbContext;
+        private readonly IFirestoreStore _store;
         private readonly JwtTokenService _jwtTokenService;
         private readonly UserAlertPreferenceService _preferenceService;
 
         public AuthService(
-            UserManager<ApplicationUser> userManager,
-            RoleManager<IdentityRole<Guid>> roleManager,
-            AppDbContext dbContext,
+            IFirestoreStore store,
             JwtTokenService jwtTokenService,
             UserAlertPreferenceService preferenceService)
         {
-            _userManager = userManager;
-            _roleManager = roleManager;
-            _dbContext = dbContext;
+            _store = store;
             _jwtTokenService = jwtTokenService;
             _preferenceService = preferenceService;
         }
@@ -35,16 +29,20 @@ namespace MonitoringPlatform.API.Services
         public async Task<AuthResponseDto> RegisterAsync(RegisterRequestDto request, CancellationToken cancellationToken)
         {
             var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-            var existingUser = await _userManager.FindByEmailAsync(normalizedEmail);
-            if (existingUser is not null)
+            var existingUsers = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => string.Equals(u.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase),
+                cancellationToken);
+
+            if (existingUsers.Count > 0)
             {
                 throw new ArgumentException("Ya existe una cuenta registrada con este correo.");
             }
 
             var now = DateTime.UtcNow;
+            var allUsers = await _store.GetAllAsync<FirebaseUserRecord>(FirestoreCollections.Users, cancellationToken);
+            var isFirstUserEver = allUsers.Count == 0;
 
-            // Every user gets their own tenant for data isolation
-            var isFirstUserEver = !await _dbContext.Users.AnyAsync(cancellationToken);
             var tenantName = $"{request.Name.Trim()} Workspace";
             var tenant = new Tenant
             {
@@ -53,11 +51,9 @@ namespace MonitoringPlatform.API.Services
                 Slug = await CreateUniqueTenantSlugAsync(tenantName, cancellationToken),
                 CreatedAtUtc = now,
             };
-            _dbContext.Tenants.Add(tenant);
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _store.UpsertAsync(FirestoreCollections.Tenants, tenant.Id.ToString(), tenant, cancellationToken);
 
-            // Create default tenant settings so email is enabled by default
-            _dbContext.TenantSettings.Add(new TenantSettings
+            var tenantSettings = new TenantSettings
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenant.Id,
@@ -71,114 +67,134 @@ namespace MonitoringPlatform.API.Services
                 UseSsl = true,
                 CreatedAt = now,
                 UpdatedAt = now,
-            });
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            };
+            await _store.UpsertAsync(FirestoreCollections.TenantSettings, tenantSettings.Id.ToString(), tenantSettings, cancellationToken);
 
-            var user = new ApplicationUser
+            var roles = new List<string> { DefaultRole };
+            if (isFirstUserEver)
+            {
+                roles.Add("Admin");
+            }
+
+            string? firebaseUid = null;
+            if (FirebaseApp.DefaultInstance is not null)
+            {
+                try
+                {
+                    var fbUser = await FirebaseAuth.DefaultInstance.CreateUserAsync(new UserRecordArgs
+                    {
+                        Email = normalizedEmail,
+                        Password = request.Password,
+                        DisplayName = request.Name.Trim(),
+                        EmailVerified = true,
+                    }, cancellationToken);
+                    firebaseUid = fbUser.Uid;
+                }
+                catch
+                {
+                    // Firebase Auth creation is best-effort if project auth isn't enabled yet.
+                }
+            }
+
+            var user = new FirebaseUserRecord
             {
                 Id = Guid.NewGuid(),
+                FirebaseUid = firebaseUid,
                 TenantId = tenant.Id,
-                Tenant = tenant,
                 FullName = request.Name.Trim(),
                 UserName = normalizedEmail,
                 Email = normalizedEmail,
-                EmailConfirmed = true,
-                CreatedAt = now,
-                UpdatedAt = now,
+                PasswordHash = HashPassword(request.Password),
+                Roles = roles,
+                IsActive = true,
+                CreatedAtUtc = now,
             };
 
-            var createResult = await _userManager.CreateAsync(user, request.Password);
-            if (!createResult.Succeeded)
-            {
-                throw new ArgumentException(string.Join(" ", createResult.Errors.Select(x => x.Description)));
-            }
-
-            await EnsureDefaultRoleExistsAsync();
-            await _userManager.AddToRoleAsync(user, DefaultRole);
-
-            if (isFirstUserEver)
-            {
-                await EnsureRoleExistsAsync("Admin");
-                await _userManager.AddToRoleAsync(user, "Admin");
-            }
-
+            await _store.UpsertAsync(FirestoreCollections.Users, user.Id.ToString(), user, cancellationToken);
             await _preferenceService.EnsureDefaultPreferencesAsync(user.Id, tenant.Id, cancellationToken);
 
-            return await CreateAuthResponseAsync(user, cancellationToken);
+            return await CreateAuthResponseAsync(user, tenant, cancellationToken);
         }
 
         public async Task<AuthResponseDto> LoginAsync(LoginRequestDto request, CancellationToken cancellationToken)
         {
             var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-            var user = await _dbContext.Users
-                .Include(x => x.Tenant)
-                .Include(x => x.RefreshTokens)
-                .FirstOrDefaultAsync(x => x.NormalizedEmail == normalizedEmail.ToUpperInvariant(), cancellationToken);
+            var users = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => string.Equals(u.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase),
+                cancellationToken);
 
-            if (user is null || !await _userManager.CheckPasswordAsync(user, request.Password))
+            var user = users.FirstOrDefault();
+            if (user is null || string.IsNullOrWhiteSpace(user.PasswordHash) || !VerifyPassword(request.Password, user.PasswordHash))
             {
                 throw new UnauthorizedAccessException("Correo o contraseña incorrectos.");
             }
 
-            user.UpdatedAt = DateTime.UtcNow;
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            user.LastLoginAtUtc = DateTime.UtcNow;
+            await _store.UpsertAsync(FirestoreCollections.Users, user.Id.ToString(), user, cancellationToken);
 
-            return await CreateAuthResponseAsync(user, cancellationToken);
+            var tenant = await GetOrFallbackTenantAsync(user.TenantId, cancellationToken);
+            return await CreateAuthResponseAsync(user, tenant, cancellationToken);
         }
 
         public async Task<AuthResponseDto> RefreshAsync(string refreshToken, CancellationToken cancellationToken)
         {
             var tokenHash = JwtTokenService.ComputeHash(refreshToken.Trim());
-            var persistedRefreshToken = await _dbContext.RefreshTokens
-                .Include(x => x.User)
-                .ThenInclude(x => x.Tenant)
-                .FirstOrDefaultAsync(x => x.TokenHash == tokenHash, cancellationToken);
+            var matches = await _store.QueryAsync<RefreshTokenRecord>(
+                FirestoreCollections.RefreshTokens,
+                t => t.TokenHash == tokenHash,
+                cancellationToken);
 
+            var persistedRefreshToken = matches.FirstOrDefault();
             if (persistedRefreshToken is null || !persistedRefreshToken.IsActive)
             {
                 throw new UnauthorizedAccessException("La sesión ya no es válida. Inicia sesión nuevamente.");
             }
 
-            persistedRefreshToken.RevokedAt = DateTime.UtcNow;
+            persistedRefreshToken.RevokedAtUtc = DateTime.UtcNow;
             var replacement = _jwtTokenService.GenerateRefreshToken();
             persistedRefreshToken.ReplacedByTokenHash = replacement.TokenHash;
+            await _store.UpsertAsync(FirestoreCollections.RefreshTokens, persistedRefreshToken.Id.ToString(), persistedRefreshToken, cancellationToken);
 
-            var user = persistedRefreshToken.User;
-            user.UpdatedAt = DateTime.UtcNow;
-            _dbContext.RefreshTokens.Add(new RefreshToken
+            var user = await _store.GetByIdAsync<FirebaseUserRecord>(FirestoreCollections.Users, persistedRefreshToken.UserId.ToString(), cancellationToken)
+                ?? throw new UnauthorizedAccessException("Usuario no encontrado.");
+
+            var newToken = new RefreshTokenRecord
             {
                 Id = Guid.NewGuid(),
                 UserId = user.Id,
                 TokenHash = replacement.TokenHash,
-                ExpiresAt = replacement.ExpiresAt,
-                CreatedAt = DateTime.UtcNow,
-            });
+                ExpiresAtUtc = replacement.ExpiresAt,
+                CreatedAtUtc = DateTime.UtcNow,
+            };
+            await _store.UpsertAsync(FirestoreCollections.RefreshTokens, newToken.Id.ToString(), newToken, cancellationToken);
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
-
-            var roles = (await _userManager.GetRolesAsync(user)).ToArray();
-            var accessToken = _jwtTokenService.GenerateAccessToken(user, roles);
+            var tenant = await GetOrFallbackTenantAsync(user.TenantId, cancellationToken);
+            var roles = user.Roles.ToArray();
+            var accessToken = _jwtTokenService.GenerateAccessToken(user, tenant.Slug, roles);
 
             return new AuthResponseDto
             {
                 AccessToken = accessToken.Token,
                 RefreshToken = replacement.Token,
                 AccessTokenExpiresAt = accessToken.ExpiresAt,
-                User = MapUser(user, roles),
+                User = MapUser(user, tenant, roles),
             };
         }
 
         public async Task LogoutAsync(Guid userId, string? refreshToken, CancellationToken cancellationToken)
         {
-            var tokens = _dbContext.RefreshTokens.Where(x => x.UserId == userId && x.RevokedAt == null);
+            var activeTokens = await _store.QueryAsync<RefreshTokenRecord>(
+                FirestoreCollections.RefreshTokens,
+                x => x.UserId == userId && x.RevokedAtUtc == null,
+                cancellationToken);
 
             if (!string.IsNullOrWhiteSpace(refreshToken))
             {
-                var refreshTokenHash = JwtTokenService.ComputeHash(refreshToken.Trim());
-                tokens = tokens.Where(x => x.TokenHash == refreshTokenHash);
+                var hash = JwtTokenService.ComputeHash(refreshToken.Trim());
+                activeTokens = activeTokens.Where(x => x.TokenHash == hash).ToList();
             }
 
-            var activeTokens = await tokens.ToListAsync(cancellationToken);
             if (activeTokens.Count == 0)
             {
                 return;
@@ -187,115 +203,96 @@ namespace MonitoringPlatform.API.Services
             var revokedAt = DateTime.UtcNow;
             foreach (var token in activeTokens)
             {
-                token.RevokedAt = revokedAt;
+                token.RevokedAtUtc = revokedAt;
+                await _store.UpsertAsync(FirestoreCollections.RefreshTokens, token.Id.ToString(), token, cancellationToken);
             }
-
-            await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
         public async Task<AuthUserDto?> GetCurrentUserAsync(Guid userId)
         {
-            var user = await _dbContext.Users
-                .Include(x => x.Tenant)
-                .FirstOrDefaultAsync(x => x.Id == userId);
+            var user = await _store.GetByIdAsync<FirebaseUserRecord>(FirestoreCollections.Users, userId.ToString());
             if (user is null)
             {
                 return null;
             }
 
-            var roles = (await _userManager.GetRolesAsync(user)).ToArray();
-            return MapUser(user, roles);
+            var tenant = await GetOrFallbackTenantAsync(user.TenantId, CancellationToken.None);
+            return MapUser(user, tenant, user.Roles.ToArray());
         }
 
         public async Task<AuthUserDto> UpdateProfileAsync(Guid userId, UpdateProfileRequestDto request, CancellationToken cancellationToken)
         {
-            var user = await _dbContext.Users
-                .Include(x => x.Tenant)
-                .FirstOrDefaultAsync(x => x.Id == userId, cancellationToken)
+            var user = await _store.GetByIdAsync<FirebaseUserRecord>(FirestoreCollections.Users, userId.ToString(), cancellationToken)
                 ?? throw new ArgumentException("Usuario no encontrado.");
 
             var normalizedEmail = request.Email.Trim().ToLowerInvariant();
             if (!string.Equals(user.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase))
             {
-                var existing = await _userManager.FindByEmailAsync(normalizedEmail);
-                if (existing is not null && existing.Id != user.Id)
+                var existing = await _store.QueryAsync<FirebaseUserRecord>(
+                    FirestoreCollections.Users,
+                    u => string.Equals(u.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase) && u.Id != user.Id,
+                    cancellationToken);
+
+                if (existing.Count > 0)
                 {
                     throw new ArgumentException("Ya existe una cuenta registrada con este correo.");
                 }
 
                 user.Email = normalizedEmail;
                 user.UserName = normalizedEmail;
-                user.NormalizedEmail = normalizedEmail.ToUpperInvariant();
-                user.NormalizedUserName = normalizedEmail.ToUpperInvariant();
             }
 
             user.FullName = request.Name.Trim();
-            user.UpdatedAt = DateTime.UtcNow;
+            await _store.UpsertAsync(FirestoreCollections.Users, user.Id.ToString(), user, cancellationToken);
 
-            var result = await _userManager.UpdateAsync(user);
-            if (!result.Succeeded)
-            {
-                throw new ArgumentException(string.Join(" ", result.Errors.Select(x => x.Description)));
-            }
-
-            var roles = (await _userManager.GetRolesAsync(user)).ToArray();
-            return MapUser(user, roles);
+            var tenant = await GetOrFallbackTenantAsync(user.TenantId, cancellationToken);
+            return MapUser(user, tenant, user.Roles.ToArray());
         }
 
         public async Task ChangePasswordAsync(Guid userId, ChangePasswordRequestDto request, CancellationToken cancellationToken)
         {
-            var user = await _userManager.FindByIdAsync(userId.ToString())
+            var user = await _store.GetByIdAsync<FirebaseUserRecord>(FirestoreCollections.Users, userId.ToString(), cancellationToken)
                 ?? throw new ArgumentException("Usuario no encontrado.");
 
-            var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
-            if (!result.Succeeded)
+            if (string.IsNullOrWhiteSpace(user.PasswordHash) || !VerifyPassword(request.CurrentPassword, user.PasswordHash))
             {
-                throw new ArgumentException(string.Join(" ", result.Errors.Select(x => x.Description)));
+                throw new ArgumentException("La contraseña actual es incorrecta.");
             }
 
-            user.UpdatedAt = DateTime.UtcNow;
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            user.PasswordHash = HashPassword(request.NewPassword);
+            await _store.UpsertAsync(FirestoreCollections.Users, user.Id.ToString(), user, cancellationToken);
         }
 
-        private async Task<AuthResponseDto> CreateAuthResponseAsync(ApplicationUser user, CancellationToken cancellationToken)
+        private async Task<AuthResponseDto> CreateAuthResponseAsync(FirebaseUserRecord user, Tenant tenant, CancellationToken cancellationToken)
         {
-            var roles = (await _userManager.GetRolesAsync(user)).ToArray();
-            var accessToken = _jwtTokenService.GenerateAccessToken(user, roles);
+            var roles = user.Roles.ToArray();
+            var accessToken = _jwtTokenService.GenerateAccessToken(user, tenant.Slug, roles);
             var refreshToken = _jwtTokenService.GenerateRefreshToken();
 
-            _dbContext.RefreshTokens.Add(new RefreshToken
+            var tokenRecord = new RefreshTokenRecord
             {
                 Id = Guid.NewGuid(),
                 UserId = user.Id,
                 TokenHash = refreshToken.TokenHash,
-                ExpiresAt = refreshToken.ExpiresAt,
-                CreatedAt = DateTime.UtcNow,
-            });
+                ExpiresAtUtc = refreshToken.ExpiresAt,
+                CreatedAtUtc = DateTime.UtcNow,
+            };
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _store.UpsertAsync(FirestoreCollections.RefreshTokens, tokenRecord.Id.ToString(), tokenRecord, cancellationToken);
 
             return new AuthResponseDto
             {
                 AccessToken = accessToken.Token,
                 RefreshToken = refreshToken.Token,
                 AccessTokenExpiresAt = accessToken.ExpiresAt,
-                User = MapUser(user, roles),
+                User = MapUser(user, tenant, roles),
             };
         }
 
-        private async Task EnsureDefaultRoleExistsAsync()
+        private async Task<Tenant> GetOrFallbackTenantAsync(Guid tenantId, CancellationToken cancellationToken)
         {
-            await EnsureRoleExistsAsync(DefaultRole);
-        }
-
-        private async Task EnsureRoleExistsAsync(string roleName)
-        {
-            if (await _roleManager.RoleExistsAsync(roleName))
-            {
-                return;
-            }
-
-            await _roleManager.CreateAsync(new IdentityRole<Guid>(roleName));
+            return await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, tenantId.ToString(), cancellationToken)
+                ?? new Tenant { Id = tenantId, Name = "Workspace", Slug = "workspace" };
         }
 
         private async Task<string> CreateUniqueTenantSlugAsync(string value, CancellationToken cancellationToken)
@@ -306,9 +303,12 @@ namespace MonitoringPlatform.API.Services
                 baseSlug = "workspace";
             }
 
+            var tenants = await _store.GetAllAsync<Tenant>(FirestoreCollections.Tenants, cancellationToken);
+            var existingSlugs = tenants.Select(t => t.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
             var slug = baseSlug;
             var suffix = 2;
-            while (await _dbContext.Tenants.AnyAsync(x => x.Slug == slug, cancellationToken))
+            while (existingSlugs.Contains(slug))
             {
                 slug = $"{baseSlug}-{suffix}";
                 suffix++;
@@ -317,19 +317,40 @@ namespace MonitoringPlatform.API.Services
             return slug;
         }
 
-        private static AuthUserDto MapUser(ApplicationUser user, IReadOnlyList<string> roles)
+        private static AuthUserDto MapUser(FirebaseUserRecord user, Tenant tenant, IReadOnlyList<string> roles)
         {
             return new AuthUserDto
             {
                 Id = user.Id,
                 Name = user.FullName,
-                Email = user.Email ?? string.Empty,
-                CreatedAt = user.CreatedAt,
+                Email = user.Email,
+                CreatedAt = user.CreatedAtUtc,
                 TenantId = user.TenantId,
-                TenantSlug = user.Tenant.Slug,
-                TenantName = user.Tenant.Name,
+                TenantSlug = tenant.Slug,
+                TenantName = tenant.Name,
                 Roles = roles,
             };
+        }
+
+        private static string HashPassword(string password)
+        {
+            var salt = RandomNumberGenerator.GetBytes(16);
+            var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+            return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
+        }
+
+        private static bool VerifyPassword(string password, string storedHash)
+        {
+            var parts = storedHash.Split(':');
+            if (parts.Length != 2)
+            {
+                return false;
+            }
+
+            var salt = Convert.FromBase64String(parts[0]);
+            var expectedHash = Convert.FromBase64String(parts[1]);
+            var actualHash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+            return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
         }
     }
 }

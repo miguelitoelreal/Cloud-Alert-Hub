@@ -2,11 +2,10 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using MonitoringPlatform.Application.DTOs;
-using MonitoringPlatform.Infrastructure.Persistence.Identity;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
@@ -19,20 +18,23 @@ namespace MonitoringPlatform.API.Services
             _options = options.Value;
         }
 
-        public (string Token, DateTime ExpiresAt) GenerateAccessToken(ApplicationUser user, IReadOnlyList<string> roles)
+        public (string Token, DateTime ExpiresAt) GenerateAccessToken(
+            FirebaseUserRecord user,
+            string tenantSlug,
+            IReadOnlyList<string> roles)
         {
             var expiresAt = DateTime.UtcNow.AddMinutes(_options.ExpirationMinutes);
             var claims = new List<Claim>
             {
                 new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-                new(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
-                new(JwtRegisteredClaimNames.UniqueName, user.UserName ?? user.Email ?? string.Empty),
+                new(JwtRegisteredClaimNames.Email, user.Email),
+                new(JwtRegisteredClaimNames.UniqueName, user.UserName),
                 new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
                 new(ClaimTypes.NameIdentifier, user.Id.ToString()),
                 new(ClaimTypes.Name, user.FullName),
-                new(ClaimTypes.Email, user.Email ?? string.Empty),
+                new(ClaimTypes.Email, user.Email),
                 new(CurrentUserContext.TenantIdClaimType, user.TenantId.ToString()),
-                new(CurrentUserContext.TenantSlugClaimType, user.Tenant.Slug),
+                new(CurrentUserContext.TenantSlugClaimType, tenantSlug),
             };
 
             claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));

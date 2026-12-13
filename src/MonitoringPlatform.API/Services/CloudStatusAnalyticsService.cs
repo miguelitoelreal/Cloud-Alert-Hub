@@ -1,18 +1,18 @@
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
+using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
     public class CloudStatusAnalyticsService : ICloudStatusAnalyticsService
     {
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
 
-        public CloudStatusAnalyticsService(AppDbContext context)
+        public CloudStatusAnalyticsService(IFirestoreStore store)
         {
-            _context = context;
+            _store = store;
         }
 
         public async Task<IReadOnlyList<CloudProviderAnalyticsDto>> GetProviderAnalyticsAsync(
@@ -23,29 +23,32 @@ namespace MonitoringPlatform.API.Services
             var from = request.From ?? DateTime.UtcNow.AddDays(-30);
             var to = request.To ?? DateTime.UtcNow;
 
-            var systemTenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Slug == "system-cloud-status", cancellationToken);
+            var systemTenant = (await _store.QueryAsync<Tenant>(
+                FirestoreCollections.Tenants,
+                t => t.Slug == "system-cloud-status",
+                cancellationToken)).FirstOrDefault();
             var systemTenantId = systemTenant?.Id ?? Guid.Empty;
 
-            var providers = await _context.CloudProviders
-                .AsNoTracking()
-                .Where(p => p.IsEnabled && (p.TenantId == tenantId || (p.TenantId == systemTenantId && p.SourceType != CloudStatusSourceType.MicrosoftGraphServiceHealth)))
-                .ToListAsync(cancellationToken);
+            var providers = await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                p => p.IsEnabled && (p.TenantId == tenantId || (p.TenantId == systemTenantId && p.SourceType != CloudStatusSourceType.MicrosoftGraphServiceHealth)),
+                cancellationToken);
 
-            var providerIds = providers.Select(p => p.Id).ToList();
+            var providerIds = providers.Select(p => p.Id).ToHashSet();
 
-            var incidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(i => providerIds.Contains(i.CloudProviderId)
-                            && i.OccurredAt >= from
-                            && i.OccurredAt <= to)
-                .ToListAsync(cancellationToken);
+            var incidents = await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => providerIds.Contains(i.CloudProviderId)
+                     && i.OccurredAt >= from
+                     && i.OccurredAt <= to,
+                cancellationToken);
 
-            var snapshots = await _context.CloudProviderUptimeSnapshots
-                .AsNoTracking()
-                .Where(s => providerIds.Contains(s.CloudProviderId)
-                            && s.Date >= from
-                            && s.Date <= to)
-                .ToListAsync(cancellationToken);
+            var snapshots = await _store.QueryAsync<CloudProviderUptimeSnapshot>(
+                FirestoreCollections.CloudProviderUptimeSnapshots,
+                s => providerIds.Contains(s.CloudProviderId)
+                     && s.Date >= from
+                     && s.Date <= to,
+                cancellationToken);
 
             var result = new List<CloudProviderAnalyticsDto>();
             foreach (var provider in providers)
@@ -66,12 +69,16 @@ namespace MonitoringPlatform.API.Services
             CloudStatusAnalyticsRequestDto request,
             CancellationToken cancellationToken = default)
         {
-            var systemTenant2 = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Slug == "system-cloud-status", cancellationToken);
+            var systemTenant2 = (await _store.QueryAsync<Tenant>(
+                FirestoreCollections.Tenants,
+                t => t.Slug == "system-cloud-status",
+                cancellationToken)).FirstOrDefault();
             var systemTenantId2 = systemTenant2?.Id ?? Guid.Empty;
 
-            var provider = await _context.CloudProviders
-                .AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Slug == providerSlug && p.IsEnabled && (p.TenantId == tenantId || (p.TenantId == systemTenantId2 && p.SourceType != CloudStatusSourceType.MicrosoftGraphServiceHealth)), cancellationToken);
+            var provider = (await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                p => p.Slug == providerSlug && p.IsEnabled && (p.TenantId == tenantId || (p.TenantId == systemTenantId2 && p.SourceType != CloudStatusSourceType.MicrosoftGraphServiceHealth)),
+                cancellationToken)).FirstOrDefault();
 
             if (provider is null)
             {
@@ -81,19 +88,19 @@ namespace MonitoringPlatform.API.Services
             var from = request.From ?? DateTime.UtcNow.AddDays(-30);
             var to = request.To ?? DateTime.UtcNow;
 
-            var incidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(i => i.CloudProviderId == provider.Id
-                            && i.OccurredAt >= from
-                            && i.OccurredAt <= to)
-                .ToListAsync(cancellationToken);
+            var incidents = (await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.CloudProviderId == provider.Id
+                     && i.OccurredAt >= from
+                     && i.OccurredAt <= to,
+                cancellationToken)).ToList();
 
-            var snapshots = await _context.CloudProviderUptimeSnapshots
-                .AsNoTracking()
-                .Where(s => s.CloudProviderId == provider.Id
-                            && s.Date >= from
-                            && s.Date <= to)
-                .ToListAsync(cancellationToken);
+            var snapshots = (await _store.QueryAsync<CloudProviderUptimeSnapshot>(
+                FirestoreCollections.CloudProviderUptimeSnapshots,
+                s => s.CloudProviderId == provider.Id
+                     && s.Date >= from
+                     && s.Date <= to,
+                cancellationToken)).ToList();
 
             return BuildAnalytics(provider, incidents, snapshots, from, to);
         }

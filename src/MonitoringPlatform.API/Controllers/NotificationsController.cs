@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using MonitoringPlatform.Infrastructure.Persistence;
 using MonitoringPlatform.Application.Interfaces;
+using MonitoringPlatform.Domain.Entities;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Controllers;
 
@@ -11,32 +11,35 @@ namespace MonitoringPlatform.API.Controllers;
 [Authorize]
 public class NotificationsController : ControllerBase
 {
-    private readonly AppDbContext _context;
+    private readonly IFirestoreStore _store;
     private readonly ICurrentUserContext _currentUser;
 
-    public NotificationsController(AppDbContext context, ICurrentUserContext currentUser)
+    public NotificationsController(IFirestoreStore store, ICurrentUserContext currentUser)
     {
-        _context = context;
+        _store = store;
         _currentUser = currentUser;
     }
 
     [HttpGet("unread-count")]
     public async Task<IActionResult> GetUnreadCount(CancellationToken cancellationToken)
     {
-        var count = await _context.UserNotifications
-            .Where(n => n.UserId == _currentUser.UserId && !n.IsRead)
-            .CountAsync(cancellationToken);
+        var unread = await _store.QueryAsync<UserNotification>(
+            FirestoreCollections.UserNotifications,
+            n => n.UserId == _currentUser.UserId && !n.IsRead,
+            cancellationToken);
 
-        return Ok(new { count });
+        return Ok(new { count = unread.Count });
     }
 
     [HttpPost("{id}/mark-read")]
     public async Task<IActionResult> MarkAsRead(Guid id, CancellationToken cancellationToken)
     {
-        var notification = await _context.UserNotifications
-            .FirstOrDefaultAsync(n => n.Id == id && n.UserId == _currentUser.UserId, cancellationToken);
+        var notification = await _store.GetByIdAsync<UserNotification>(
+            FirestoreCollections.UserNotifications,
+            id.ToString(),
+            cancellationToken);
 
-        if (notification == null)
+        if (notification == null || notification.UserId != _currentUser.UserId)
         {
             return NotFound();
         }
@@ -44,7 +47,11 @@ public class NotificationsController : ControllerBase
         notification.IsRead = true;
         notification.ReadAtUtc = DateTime.UtcNow;
 
-        await _context.SaveChangesAsync(cancellationToken);
+        await _store.UpsertAsync(
+            FirestoreCollections.UserNotifications,
+            notification.Id.ToString(),
+            notification,
+            cancellationToken);
 
         return Ok();
     }
@@ -52,17 +59,25 @@ public class NotificationsController : ControllerBase
     [HttpPost("mark-all-read")]
     public async Task<IActionResult> MarkAllAsRead(CancellationToken cancellationToken)
     {
-        var notifications = await _context.UserNotifications
-            .Where(n => n.UserId == _currentUser.UserId && !n.IsRead)
-            .ToListAsync(cancellationToken);
+        var notifications = await _store.QueryAsync<UserNotification>(
+            FirestoreCollections.UserNotifications,
+            n => n.UserId == _currentUser.UserId && !n.IsRead,
+            cancellationToken);
 
+        var now = DateTime.UtcNow;
         foreach (var notification in notifications)
         {
             notification.IsRead = true;
-            notification.ReadAtUtc = DateTime.UtcNow;
+            notification.ReadAtUtc = now;
         }
 
-        await _context.SaveChangesAsync(cancellationToken);
+        if (notifications.Count > 0)
+        {
+            await _store.UpsertBatchAsync(
+                FirestoreCollections.UserNotifications,
+                notifications.Select(n => (n.Id.ToString(), n)),
+                cancellationToken);
+        }
 
         return Ok(new { count = notifications.Count });
     }
@@ -72,13 +87,17 @@ public class NotificationsController : ControllerBase
         [FromBody] CreateNotificationRequest request,
         CancellationToken cancellationToken)
     {
-        var user = await _context.Users.FindAsync(new object[] { _currentUser.UserId }, cancellationToken);
+        var user = await _store.GetByIdAsync<FirebaseUserRecord>(
+            FirestoreCollections.Users,
+            _currentUser.UserId.ToString(),
+            cancellationToken);
+
         if (user == null)
         {
             return NotFound();
         }
 
-        var notification = new Domain.Entities.UserNotification
+        var notification = new UserNotification
         {
             Id = Guid.NewGuid(),
             UserId = _currentUser.UserId,
@@ -91,8 +110,11 @@ public class NotificationsController : ControllerBase
             CreatedAtUtc = DateTime.UtcNow,
         };
 
-        _context.UserNotifications.Add(notification);
-        await _context.SaveChangesAsync(cancellationToken);
+        await _store.UpsertAsync(
+            FirestoreCollections.UserNotifications,
+            notification.Id.ToString(),
+            notification,
+            cancellationToken);
 
         return Ok(new { id = notification.Id });
     }

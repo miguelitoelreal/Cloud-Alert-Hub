@@ -2,13 +2,12 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
@@ -50,25 +49,25 @@ namespace MonitoringPlatform.API.Services
         private async Task RunCycleAsync(CancellationToken cancellationToken)
         {
             using var scope = _serviceProvider.CreateScope();
-            var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var store = scope.ServiceProvider.GetRequiredService<IFirestoreStore>();
             var renderer = scope.ServiceProvider.GetRequiredService<IEmailTemplateRenderer>();
             var dispatcher = scope.ServiceProvider.GetRequiredService<INotificationDispatcher>();
             var historyRepo = scope.ServiceProvider.GetRequiredService<IAlertHistoryRepository>();
             var nowUtc = DateTime.UtcNow;
 
-            var usersWithSummary = await context.Users
-                .AsNoTracking()
-                .Where(u => u.EmailConfirmed)
-                .ToListAsync(cancellationToken);
+            var usersWithSummary = await store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => u.IsActive,
+                cancellationToken);
 
-            var userIds = usersWithSummary.Select(u => u.Id).ToList();
+            var userIds = usersWithSummary.Select(u => u.Id).ToHashSet();
             // Get all preferences with summary enabled, without filtering on the specific logic yet
-            var preferences = await context.UserAlertPreferences
-                .AsNoTracking()
-                .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled && p.SummaryEnabled)
-                .ToListAsync(cancellationToken);
+            var preferences = await store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => userIds.Contains(p.UserId) && p.EmailEnabled && p.SummaryEnabled,
+                cancellationToken);
 
-            // Filter preferences in-memory to avoid PostgreSQL enum comparison issues
+            // Filter preferences in-memory
             var preferencesToSend = preferences
                 .Where(p => ShouldSendNow(p, nowUtc))
                 .ToList();
@@ -82,7 +81,7 @@ namespace MonitoringPlatform.API.Services
                 var alerts = await historyRepo.GetRecentByTenantAsync(pref.TenantId, window);
                 var alertArray = alerts.ToArray();
 
-                var tenant = await context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == pref.TenantId, cancellationToken);
+                var tenant = await store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, pref.TenantId.ToString(), cancellationToken);
                 var tenantName = tenant?.Name ?? "MonitoringPlatform";
 
                 if (alertArray.Length == 0)

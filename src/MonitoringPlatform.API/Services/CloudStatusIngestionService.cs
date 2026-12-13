@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Configurations;
@@ -8,7 +7,7 @@ using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Application.Services;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
@@ -126,7 +125,7 @@ namespace MonitoringPlatform.API.Services
                     },
                     cancellationToken);
 
-                var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var store = scope.ServiceProvider.GetRequiredService<IFirestoreStore>();
                 var alertService = scope.ServiceProvider.GetRequiredService<IAlertNotificationService>();
                 var impactService = scope.ServiceProvider.GetRequiredService<ICloudImpactAssessmentService>();
                 var eventPublisher = scope.ServiceProvider.GetRequiredService<ICloudStatusEventPublisher>();
@@ -142,15 +141,16 @@ namespace MonitoringPlatform.API.Services
                 }
 
                 var since = DateTime.UtcNow.AddMinutes(-5);
-                var recentCritical = await dbContext.CloudIncidents
-                    .AsNoTracking()
-                    .Where(i => i.IsActive && i.CreatedAt >= since && i.Severity == CloudIncidentSeverity.Critical)
-                    .ToListAsync(cancellationToken);
+                var recentCritical = await store.QueryAsync<CloudIncident>(
+                    FirestoreCollections.CloudIncidents,
+                    i => i.IsActive && i.CreatedAt >= since && i.Severity == CloudIncidentSeverity.Critical,
+                    cancellationToken);
                 foreach (var incident in recentCritical)
                 {
-                    var provider = await dbContext.CloudProviders
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(p => p.Id == incident.CloudProviderId, cancellationToken);
+                    var provider = await store.GetByIdAsync<CloudProvider>(
+                        FirestoreCollections.CloudProviders,
+                        incident.CloudProviderId.ToString(),
+                        cancellationToken);
                     await alertService.NotifyCloudIncidentAsync(
                         incident.CloudProviderId,
                         provider?.Name ?? "Desconocido",
@@ -160,15 +160,16 @@ namespace MonitoringPlatform.API.Services
                         cancellationToken);
                 }
 
-                var recentMajor = await dbContext.CloudIncidents
-                    .AsNoTracking()
-                    .Where(i => i.IsActive && i.CreatedAt >= since && i.Severity == CloudIncidentSeverity.Major)
-                    .ToListAsync(cancellationToken);
+                var recentMajor = await store.QueryAsync<CloudIncident>(
+                    FirestoreCollections.CloudIncidents,
+                    i => i.IsActive && i.CreatedAt >= since && i.Severity == CloudIncidentSeverity.Major,
+                    cancellationToken);
                 foreach (var incident in recentMajor)
                 {
-                    var provider = await dbContext.CloudProviders
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(p => p.Id == incident.CloudProviderId, cancellationToken);
+                    var provider = await store.GetByIdAsync<CloudProvider>(
+                        FirestoreCollections.CloudProviders,
+                        incident.CloudProviderId.ToString(),
+                        cancellationToken);
                     await alertService.NotifyCloudIncidentAsync(
                         incident.CloudProviderId,
                         provider?.Name ?? "Desconocido",
@@ -178,15 +179,16 @@ namespace MonitoringPlatform.API.Services
                         cancellationToken);
                 }
 
-                var recentMinor = await dbContext.CloudIncidents
-                    .AsNoTracking()
-                    .Where(i => i.IsActive && i.CreatedAt >= since && i.Severity == CloudIncidentSeverity.Minor)
-                    .ToListAsync(cancellationToken);
+                var recentMinor = await store.QueryAsync<CloudIncident>(
+                    FirestoreCollections.CloudIncidents,
+                    i => i.IsActive && i.CreatedAt >= since && i.Severity == CloudIncidentSeverity.Minor,
+                    cancellationToken);
                 foreach (var incident in recentMinor)
                 {
-                    var provider = await dbContext.CloudProviders
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(p => p.Id == incident.CloudProviderId, cancellationToken);
+                    var provider = await store.GetByIdAsync<CloudProvider>(
+                        FirestoreCollections.CloudProviders,
+                        incident.CloudProviderId.ToString(),
+                        cancellationToken);
                     await alertService.NotifyCloudIncidentAsync(
                         incident.CloudProviderId,
                         provider?.Name ?? "Desconocido",

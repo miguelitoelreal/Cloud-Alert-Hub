@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Configurations;
 using MonitoringPlatform.API.Hubs;
@@ -11,7 +10,7 @@ using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Application.Services;
 using MonitoringPlatform.API.Services;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Controllers
 {
@@ -35,7 +34,7 @@ namespace MonitoringPlatform.API.Controllers
         private readonly ISlaDefinitionRepository _slaDefinitionRepo;
         private readonly ISlaReportRepository _slaReportRepo;
         private readonly IHttpClientFactory _httpClientFactory;
-        private readonly AppDbContext _dbContext;
+        private readonly IFirestoreStore _store;
 
         public CloudStatusController(
             CloudStatusService service,
@@ -53,7 +52,7 @@ namespace MonitoringPlatform.API.Controllers
             ISlaDefinitionRepository slaDefinitionRepo,
             ISlaReportRepository slaReportRepo,
             IHttpClientFactory httpClientFactory,
-            AppDbContext dbContext)
+            IFirestoreStore store)
         {
             _service = service;
             _coordinator = coordinator;
@@ -70,7 +69,7 @@ namespace MonitoringPlatform.API.Controllers
             _slaDefinitionRepo = slaDefinitionRepo;
             _slaReportRepo = slaReportRepo;
             _httpClientFactory = httpClientFactory;
-            _dbContext = dbContext;
+            _store = store;
         }
 
         [HttpGet("overview")]
@@ -145,32 +144,42 @@ namespace MonitoringPlatform.API.Controllers
             _logger.LogInformation("Reset-and-ingest invoked: deleting all cloud incidents and re-ingesting from providers.");
 
             // Get provider IDs for this tenant
-            var tenantProviderIds = await _dbContext.CloudProviders
-                .AsNoTracking()
-                .Where(p => p.TenantId == _currentUser.TenantId)
-                .Select(p => p.Id)
-                .ToListAsync(cancellationToken);
+            var tenantProviders = await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                p => p.TenantId == _currentUser.TenantId,
+                cancellationToken);
+            var tenantProviderIds = tenantProviders.Select(p => p.Id).ToHashSet();
 
             // Remove cloud incidents belonging to this tenant's providers
-            var incidentsToDelete = await _dbContext.CloudIncidents
-                .Where(i => tenantProviderIds.Contains(i.CloudProviderId))
-                .ToListAsync(cancellationToken);
-            var incidentIdsToDelete = incidentsToDelete.Select(i => i.Id).ToList();
-            _dbContext.CloudIncidents.RemoveRange(incidentsToDelete);
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            var incidentsToDelete = await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => tenantProviderIds.Contains(i.CloudProviderId),
+                cancellationToken);
+            var incidentIdsToDelete = incidentsToDelete.Select(i => i.Id).ToHashSet();
+            foreach (var inc in incidentsToDelete)
+            {
+                await _store.DeleteAsync(FirestoreCollections.CloudIncidents, inc.Id.ToString(), cancellationToken);
+            }
 
             // Remove correlations and groups for this tenant
-            var correlationsToDelete = await _dbContext.CloudIncidentCorrelations
-                .Where(c => incidentIdsToDelete.Contains(c.CloudIncidentId))
-                .ToListAsync(cancellationToken);
-            var groupIdsToDelete = correlationsToDelete.Select(c => c.GroupId).Distinct().ToList();
-            _dbContext.CloudIncidentCorrelations.RemoveRange(correlationsToDelete);
+            var correlationsToDelete = await _store.QueryAsync<CloudIncidentCorrelation>(
+                FirestoreCollections.CloudIncidentCorrelations,
+                c => incidentIdsToDelete.Contains(c.CloudIncidentId),
+                cancellationToken);
+            var groupIdsToDelete = correlationsToDelete.Select(c => c.GroupId).Distinct().ToHashSet();
+            foreach (var corr in correlationsToDelete)
+            {
+                await _store.DeleteAsync(FirestoreCollections.CloudIncidentCorrelations, corr.Id.ToString(), cancellationToken);
+            }
 
-            var groupsToDelete = await _dbContext.CloudIncidentGroups
-                .Where(g => g.TenantId == _currentUser.TenantId || groupIdsToDelete.Contains(g.Id))
-                .ToListAsync(cancellationToken);
-            _dbContext.CloudIncidentGroups.RemoveRange(groupsToDelete);
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            var groupsToDelete = await _store.QueryAsync<CloudIncidentGroup>(
+                FirestoreCollections.CloudIncidentGroups,
+                g => g.TenantId == _currentUser.TenantId || groupIdsToDelete.Contains(g.Id),
+                cancellationToken);
+            foreach (var grp in groupsToDelete)
+            {
+                await _store.DeleteAsync(FirestoreCollections.CloudIncidentGroups, grp.Id.ToString(), cancellationToken);
+            }
 
             _logger.LogInformation("Deleted {IncidentCount} incidents and {GroupCount} correlation groups for tenant {TenantId}.",
                 incidentsToDelete.Count, groupsToDelete.Count, _currentUser.TenantId);
@@ -523,14 +532,13 @@ namespace MonitoringPlatform.API.Controllers
             var periodStart = periodEnd.AddDays(-definition.MeasurementWindowDays);
 
             // Calculate uptime from cloud incidents in the window
-            var query = _dbContext.CloudIncidents
-                .AsNoTracking()
-                .Where(i => i.OccurredAt >= periodStart && i.OccurredAt <= periodEnd && !i.IsActive);
-
-            if (definition.CloudProviderId.HasValue)
-                query = query.Where(i => i.CloudProviderId == definition.CloudProviderId.Value);
-
-            var incidents = await query.ToListAsync(cancellationToken);
+            var incidents = await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.OccurredAt >= periodStart &&
+                     i.OccurredAt <= periodEnd &&
+                     !i.IsActive &&
+                     (!definition.CloudProviderId.HasValue || i.CloudProviderId == definition.CloudProviderId.Value),
+                cancellationToken);
 
             // Simple calculation: assume total possible minutes in window
             var totalMinutes = (decimal)(periodEnd - periodStart).TotalMinutes;
@@ -616,5 +624,133 @@ namespace MonitoringPlatform.API.Controllers
 
             return Ok(new { success });
         }
+
+        [HttpGet("providers")]
+        public async Task<IActionResult> GetProviders(CancellationToken cancellationToken)
+        {
+            var providers = (await _store.GetAllAsync<CloudProvider>(FirestoreCollections.CloudProviders, cancellationToken))
+                .OrderBy(p => p.Name)
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Name,
+                    p.Slug,
+                    p.LogoUrl,
+                    sourceType = (int)p.SourceType,
+                    p.SourceUrl,
+                    p.StatusPageUrl,
+                    p.IsEnabled,
+                    isCustom = p.TenantId == _currentUser.TenantId,
+                    p.LastSyncedAt,
+                })
+                .ToList();
+
+            return Ok(providers);
+        }
+
+        [HttpPost("providers")]
+        public async Task<IActionResult> CreateCustomProvider(
+            [FromBody] CreateCustomCloudProviderRequest request,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(request.Name))
+            {
+                return BadRequest(new { message = "El nombre del proveedor es obligatorio." });
+            }
+
+            if (!Uri.TryCreate(request.SourceUrl?.Trim(), UriKind.Absolute, out var sourceUri)
+                || (sourceUri.Scheme != Uri.UriSchemeHttp && sourceUri.Scheme != Uri.UriSchemeHttps))
+            {
+                return BadRequest(new { message = "La URL del feed/API de estado debe ser HTTP o HTTPS válida." });
+            }
+
+            var sourceType = Enum.IsDefined(typeof(MonitoringPlatform.Domain.Enums.CloudStatusSourceType), request.SourceType)
+                ? (MonitoringPlatform.Domain.Enums.CloudStatusSourceType)request.SourceType
+                : MonitoringPlatform.Domain.Enums.CloudStatusSourceType.StatuspageApi;
+
+            var statusPageUrl = !string.IsNullOrWhiteSpace(request.StatusPageUrl)
+                ? request.StatusPageUrl.Trim()
+                : $"{sourceUri.Scheme}://{sourceUri.Host}";
+
+            var existingProviders = await _store.GetAllAsync<CloudProvider>(FirestoreCollections.CloudProviders, cancellationToken);
+            var existingSlugs = existingProviders.Select(p => p.Slug).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var baseSlug = string.Concat(request.Name.Trim().ToLowerInvariant()
+                .Select(c => char.IsLetterOrDigit(c) ? c : '-'))
+                .Trim('-');
+            if (string.IsNullOrWhiteSpace(baseSlug))
+            {
+                baseSlug = "custom-provider";
+            }
+
+            var slug = baseSlug;
+            var suffix = 2;
+            while (existingSlugs.Contains(slug))
+            {
+                slug = $"{baseSlug}-{suffix++}";
+            }
+
+            var now = DateTime.UtcNow;
+            var provider = new CloudProvider
+            {
+                Id = Guid.NewGuid(),
+                TenantId = _currentUser.TenantId,
+                Name = request.Name.Trim(),
+                Slug = slug,
+                LogoUrl = string.IsNullOrWhiteSpace(request.LogoUrl) ? string.Empty : request.LogoUrl.Trim(),
+                SourceType = sourceType,
+                SourceUrl = sourceUri.ToString(),
+                StatusPageUrl = statusPageUrl,
+                IsEnabled = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+
+            await _store.UpsertAsync(FirestoreCollections.CloudProviders, provider.Id.ToString(), provider, cancellationToken);
+
+            return CreatedAtAction(nameof(GetProviders), new { id = provider.Id }, new
+            {
+                provider.Id,
+                provider.Name,
+                provider.Slug,
+                provider.LogoUrl,
+                sourceType = (int)provider.SourceType,
+                provider.SourceUrl,
+                provider.StatusPageUrl,
+                provider.IsEnabled,
+                isCustom = true,
+            });
+        }
+
+        [HttpDelete("providers/{id:guid}")]
+        public async Task<IActionResult> DeleteCustomProvider(Guid id, CancellationToken cancellationToken)
+        {
+            var provider = await _store.GetByIdAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                id.ToString(),
+                cancellationToken);
+
+            if (provider is null)
+            {
+                return NotFound(new { message = "Proveedor no encontrado." });
+            }
+
+            if (provider.TenantId != _currentUser.TenantId)
+            {
+                return Forbid();
+            }
+
+            await _store.DeleteAsync(FirestoreCollections.CloudProviders, id.ToString(), cancellationToken);
+            return NoContent();
+        }
+    }
+
+    public sealed class CreateCustomCloudProviderRequest
+    {
+        public string Name { get; set; } = string.Empty;
+        public int SourceType { get; set; } = (int)MonitoringPlatform.Domain.Enums.CloudStatusSourceType.StatuspageApi;
+        public string SourceUrl { get; set; } = string.Empty;
+        public string? StatusPageUrl { get; set; }
+        public string? LogoUrl { get; set; }
     }
 }

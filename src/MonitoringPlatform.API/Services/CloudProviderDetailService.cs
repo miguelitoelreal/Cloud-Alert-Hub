@@ -1,18 +1,18 @@
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
+using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Infrastructure.CloudStatus;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
     public class CloudProviderDetailService : ICloudProviderDetailService
     {
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
 
-        public CloudProviderDetailService(AppDbContext context)
+        public CloudProviderDetailService(IFirestoreStore store)
         {
-            _context = context;
+            _store = store;
         }
 
         public async Task<CloudProviderDetailDto?> GetProviderDetailAsync(
@@ -20,20 +20,20 @@ namespace MonitoringPlatform.API.Services
             string providerSlug,
             CancellationToken cancellationToken = default)
         {
-            var provider = await _context.CloudProviders
-                .AsNoTracking()
-                .FirstOrDefaultAsync(
-                    x => x.Slug == providerSlug && x.IsEnabled,
-                    cancellationToken);
+            var provider = (await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                x => x.Slug == providerSlug && x.IsEnabled,
+                cancellationToken)).FirstOrDefault();
 
             if (provider is null)
             {
                 return null;
             }
 
-            var recentIncidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(x => x.CloudProviderId == provider.Id)
+            var recentIncidents = (await _store.QueryAsync<CloudIncident>(
+                    FirestoreCollections.CloudIncidents,
+                    x => x.CloudProviderId == provider.Id,
+                    cancellationToken))
                 .OrderByDescending(x => x.OccurredAt)
                 .Select(x => new CloudIncidentDto
                 {
@@ -56,11 +56,13 @@ namespace MonitoringPlatform.API.Services
                     ResolvedAt = x.ResolvedAt,
                     DisplayStatus = CloudStatusParsingHelpers.DetermineDisplayStatus(x.Status, x.Severity, x.IsActive),
                 })
-                .ToListAsync(cancellationToken);
+                .ToList();
 
-            var recentEvents = await _context.CloudIncidentEvents
-                .AsNoTracking()
-                .Where(x => recentIncidents.Select(i => i.Id).Contains(x.CloudIncidentId))
+            var incidentIds = recentIncidents.Select(i => i.Id).ToHashSet();
+            var recentEvents = (await _store.QueryAsync<CloudIncidentEvent>(
+                    FirestoreCollections.CloudIncidentEvents,
+                    x => incidentIds.Contains(x.CloudIncidentId),
+                    cancellationToken))
                 .OrderByDescending(x => x.OccurredAt)
                 .Take(50)
                 .Select(x => new CloudIncidentEventDto
@@ -74,7 +76,7 @@ namespace MonitoringPlatform.API.Services
                     EventDescription = x.EventDescription,
                     OccurredAt = x.OccurredAt,
                 })
-                .ToListAsync(cancellationToken);
+                .ToList();
 
             var affectedServices = recentIncidents
                 .SelectMany(x => x.AffectedServices)
@@ -87,11 +89,12 @@ namespace MonitoringPlatform.API.Services
                 .Distinct()
                 .ToList();
 
-            var snapshot = await _context.CloudProviderUptimeSnapshots
-                .AsNoTracking()
-                .Where(x => x.CloudProviderId == provider.Id)
+            var snapshot = (await _store.QueryAsync<CloudProviderUptimeSnapshot>(
+                    FirestoreCollections.CloudProviderUptimeSnapshots,
+                    x => x.CloudProviderId == provider.Id,
+                    cancellationToken))
                 .OrderByDescending(x => x.Date)
-                .FirstOrDefaultAsync(cancellationToken);
+                .FirstOrDefault();
 
             var analytics = new CloudProviderAnalyticsDto
             {

@@ -1,8 +1,7 @@
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
@@ -12,14 +11,14 @@ namespace MonitoringPlatform.API.Services
         private const int ServiceMatchScore = 30;
         private const int TemporalWindowMinutes = 120;
 
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
         private readonly ICloudIncidentImpactRepository _impactRepository;
 
         public CloudImpactAssessmentService(
-            AppDbContext context,
+            IFirestoreStore store,
             ICloudIncidentImpactRepository impactRepository)
         {
-            _context = context;
+            _store = store;
             _impactRepository = impactRepository;
         }
 
@@ -28,20 +27,22 @@ namespace MonitoringPlatform.API.Services
             Guid cloudIncidentId,
             CancellationToken cancellationToken = default)
         {
-            var incident = await _context.CloudIncidents
-                .AsNoTracking()
-                .Include(i => i.CloudProvider)
-                .FirstOrDefaultAsync(i => i.Id == cloudIncidentId, cancellationToken);
+            var incident = await _store.GetByIdAsync<CloudIncident>(FirestoreCollections.CloudIncidents, cloudIncidentId.ToString(), cancellationToken);
 
             if (incident is null)
             {
                 return [];
             }
 
-            var monitors = await _context.Monitors
-                .AsNoTracking()
-                .Where(m => m.TenantId == tenantId)
-                .ToListAsync(cancellationToken);
+            incident.CloudProvider ??= await _store.GetByIdAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                incident.CloudProviderId.ToString(),
+                cancellationToken);
+
+            var monitors = await _store.QueryAsync<MonitoringPlatform.Domain.Entities.Monitor>(
+                FirestoreCollections.Monitors,
+                m => m.TenantId == tenantId,
+                cancellationToken);
 
             var impacts = new List<CloudIncidentImpact>();
             foreach (var monitor in monitors)
@@ -85,27 +86,32 @@ namespace MonitoringPlatform.API.Services
             CancellationToken cancellationToken = default)
         {
             var since = DateTime.UtcNow.AddMinutes(-TemporalWindowMinutes);
-            var recentIncidents = await _context.CloudIncidents
-                .AsNoTracking()
-                .Where(i => (i.CreatedAt >= since || i.UpdatedAt >= since) && i.IsActive)
-                .Include(i => i.CloudProvider)
-                .ToListAsync(cancellationToken);
+            var recentIncidents = await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => (i.CreatedAt >= since || i.UpdatedAt >= since) && i.IsActive,
+                cancellationToken);
 
             if (recentIncidents.Count == 0)
             {
                 return;
             }
 
-            var tenants = await _context.Tenants
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
+            var providersById = (await _store.GetAllAsync<CloudProvider>(FirestoreCollections.CloudProviders, cancellationToken))
+                .ToDictionary(p => p.Id);
+
+            foreach (var incident in recentIncidents)
+            {
+                incident.CloudProvider ??= providersById.GetValueOrDefault(incident.CloudProviderId);
+            }
+
+            var tenants = await _store.GetAllAsync<Tenant>(FirestoreCollections.Tenants, cancellationToken);
 
             foreach (var tenant in tenants)
             {
-                var monitors = await _context.Monitors
-                    .AsNoTracking()
-                    .Where(m => m.TenantId == tenant.Id)
-                    .ToListAsync(cancellationToken);
+                var monitors = await _store.QueryAsync<MonitoringPlatform.Domain.Entities.Monitor>(
+                    FirestoreCollections.Monitors,
+                    m => m.TenantId == tenant.Id,
+                    cancellationToken);
 
                 foreach (var incident in recentIncidents)
                 {

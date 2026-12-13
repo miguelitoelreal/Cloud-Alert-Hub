@@ -2,31 +2,31 @@ using System.Net;
 using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Configurations;
 using MonitoringPlatform.Application.Interfaces;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Domain.Entities;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
     public class EmailService : IEmailService
     {
         private readonly EmailOptions _fallbackOptions;
-        private readonly AppDbContext _dbContext;
+        private readonly IFirestoreStore _store;
         private readonly ICurrentUserContext _currentUserContext;
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly ILogger<EmailService> _logger;
 
         public EmailService(
             IOptions<EmailOptions> options,
-            AppDbContext dbContext,
+            IFirestoreStore store,
             ICurrentUserContext currentUserContext,
             IHttpClientFactory httpClientFactory,
             ILogger<EmailService> logger)
         {
             _fallbackOptions = options.Value;
-            _dbContext = dbContext;
+            _store = store;
             _currentUserContext = currentUserContext;
             _httpClientFactory = httpClientFactory;
             _logger = logger;
@@ -35,9 +35,8 @@ namespace MonitoringPlatform.API.Services
         public async Task<bool> SendEmailAsync(string toEmail, string subject, string htmlBody, Guid? tenantId = null)
         {
             var resolvedTenantId = tenantId ?? _currentUserContext.TenantId;
-            var tenantConfig = await _dbContext.TenantSettings
-                .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.TenantId == resolvedTenantId);
+            var allSettings = await _store.GetAllAsync<TenantSettings>(FirestoreCollections.TenantSettings);
+            var tenantConfig = allSettings.FirstOrDefault(s => s.TenantId == resolvedTenantId);
 
             _logger.LogInformation("EmailService: TenantId={TenantId}, Found={Found}, Enabled={Enabled}, Provider={Provider}",
                 resolvedTenantId, tenantConfig != null, tenantConfig?.EmailEnabled, tenantConfig?.EmailProvider);
@@ -49,13 +48,12 @@ namespace MonitoringPlatform.API.Services
 
             if (!hasValidConfig)
             {
-                var anyConfig = await _dbContext.TenantSettings
-                    .AsNoTracking()
+                var anyConfig = allSettings
                     .Where(s => s.EmailEnabled && (
                         (s.EmailProvider == "Brevo" && !string.IsNullOrWhiteSpace(s.BrevoApiKey)) ||
                         (s.EmailProvider == "Smtp" && !string.IsNullOrWhiteSpace(s.SmtpHost) && !string.IsNullOrWhiteSpace(s.SmtpUsername) && !string.IsNullOrWhiteSpace(s.SmtpPassword))))
                     .OrderByDescending(s => s.UpdatedAt)
-                    .FirstOrDefaultAsync();
+                    .FirstOrDefault();
 
                 if (anyConfig != null)
                 {

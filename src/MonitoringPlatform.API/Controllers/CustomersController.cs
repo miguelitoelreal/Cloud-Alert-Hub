@@ -1,11 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Controllers
 {
@@ -14,12 +13,12 @@ namespace MonitoringPlatform.API.Controllers
     [Route("api/customers")]
     public class CustomersController : ControllerBase
     {
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
         private readonly ICurrentUserContext _currentUser;
 
-        public CustomersController(AppDbContext context, ICurrentUserContext currentUser)
+        public CustomersController(IFirestoreStore store, ICurrentUserContext currentUser)
         {
-            _context = context;
+            _store = store;
             _currentUser = currentUser;
         }
 
@@ -31,30 +30,36 @@ namespace MonitoringPlatform.API.Controllers
                 return Unauthorized();
             }
 
-            var customers = await _context.Customers
-                .AsNoTracking()
-                .Where(c => c.TenantId == _currentUser.TenantId)
+            var customers = (await _store.QueryAsync<Customer>(
+                FirestoreCollections.Customers,
+                c => c.TenantId == _currentUser.TenantId))
                 .OrderByDescending(c => c.CreatedAt)
-                .ToListAsync();
+                .ToList();
 
-            var customerIds = customers.Select(c => c.Id).ToList();
+            var customerIds = customers.Select(c => c.Id).ToHashSet();
 
-            var ccpRows = await _context.CustomerCloudProviders
-                .AsNoTracking()
-                .Where(ccp => customerIds.Contains(ccp.CustomerId))
-                .Include(ccp => ccp.CloudProvider)
-                .ToListAsync();
+            var ccpRows = await _store.QueryAsync<CustomerCloudProvider>(
+                FirestoreCollections.CustomerCloudProviders,
+                ccp => customerIds.Contains(ccp.CustomerId));
+
+            var providersById = (await _store.GetAllAsync<CloudProvider>(FirestoreCollections.CloudProviders))
+                .ToDictionary(p => p.Id);
 
             var providersByCustomer = ccpRows
                 .GroupBy(ccp => ccp.CustomerId)
                 .ToDictionary(
                     g => g.Key,
-                    g => g.Select(ccp => new CloudProviderSummaryDto
-                    {
-                        Id = ccp.CloudProvider.Id,
-                        Name = ccp.CloudProvider.Name,
-                        Slug = ccp.CloudProvider.Slug,
-                    }).ToList());
+                    g => g.Where(ccp => providersById.ContainsKey(ccp.CloudProviderId))
+                        .Select(ccp =>
+                        {
+                            var cp = providersById[ccp.CloudProviderId];
+                            return new CloudProviderSummaryDto
+                            {
+                                Id = cp.Id,
+                                Name = cp.Name,
+                                Slug = cp.Slug,
+                            };
+                        }).ToList());
 
             var dtos = customers.Select(c => new CustomerDto
             {
@@ -83,27 +88,13 @@ namespace MonitoringPlatform.API.Controllers
                 return Unauthorized();
             }
 
-            var customer = await _context.Customers
-                .AsNoTracking()
-                .Where(c => c.TenantId == _currentUser.TenantId && c.Id == id)
-                .FirstOrDefaultAsync();
-
-            if (customer == null)
+            var customer = await _store.GetByIdAsync<Customer>(FirestoreCollections.Customers, id.ToString());
+            if (customer == null || customer.TenantId != _currentUser.TenantId)
             {
                 return NotFound();
             }
 
-            var providers = await _context.CustomerCloudProviders
-                .AsNoTracking()
-                .Where(ccp => ccp.CustomerId == id)
-                .Include(ccp => ccp.CloudProvider)
-                .Select(ccp => new CloudProviderSummaryDto
-                {
-                    Id = ccp.CloudProvider.Id,
-                    Name = ccp.CloudProvider.Name,
-                    Slug = ccp.CloudProvider.Slug,
-                })
-                .ToListAsync();
+            var providers = await GetCustomerProvidersAsync(id);
 
             return Ok(new CustomerDto
             {
@@ -152,51 +143,46 @@ namespace MonitoringPlatform.API.Controllers
                 UpdatedAt = now,
             };
 
-            _context.Customers.Add(customer);
-            await _context.SaveChangesAsync();
+            await _store.UpsertAsync(FirestoreCollections.Customers, customer.Id.ToString(), customer);
 
             Console.WriteLine($"[CreateCustomer] CloudProviderIds count: {request.CloudProviderIds?.Count ?? 0}");
             if (request.CloudProviderIds?.Count > 0)
             {
                 Console.WriteLine($"[CreateCustomer] Provider IDs received: {string.Join(", ", request.CloudProviderIds)}");
 
-                var validProviderIds = await _context.CloudProviders
-                    .AsNoTracking()
-                    .Where(p => p.IsEnabled)
+                var validProviderIds = (await _store.QueryAsync<CloudProvider>(
+                    FirestoreCollections.CloudProviders,
+                    p => p.IsEnabled))
                     .Select(p => p.Id)
-                    .ToListAsync();
+                    .ToHashSet();
 
                 Console.WriteLine($"[CreateCustomer] Valid provider IDs in DB: {validProviderIds.Count}");
 
+                var newLinks = new List<(string Id, CustomerCloudProvider Entity)>();
                 foreach (var providerId in request.CloudProviderIds.Distinct())
                 {
                     var isValid = validProviderIds.Contains(providerId);
                     Console.WriteLine($"[CreateCustomer] Checking providerId {providerId}: valid={isValid}");
                     if (isValid)
                     {
-                        _context.CustomerCloudProviders.Add(new CustomerCloudProvider
+                        var link = new CustomerCloudProvider
                         {
                             CustomerId = customer.Id,
                             CloudProviderId = providerId,
-                        });
+                        };
+                        newLinks.Add((GetCustomerCloudProviderDocId(customer.Id, providerId), link));
                     }
                 }
 
-                await _context.SaveChangesAsync();
+                if (newLinks.Count > 0)
+                {
+                    await _store.UpsertBatchAsync(FirestoreCollections.CustomerCloudProviders, newLinks);
+                }
+
                 Console.WriteLine($"[CreateCustomer] Saved customer cloud providers.");
             }
 
-            var providers = await _context.CustomerCloudProviders
-                .AsNoTracking()
-                .Where(ccp => ccp.CustomerId == customer.Id)
-                .Include(ccp => ccp.CloudProvider)
-                .Select(ccp => new CloudProviderSummaryDto
-                {
-                    Id = ccp.CloudProvider.Id,
-                    Name = ccp.CloudProvider.Name,
-                    Slug = ccp.CloudProvider.Slug,
-                })
-                .ToListAsync();
+            var providers = await GetCustomerProvidersAsync(customer.Id);
 
             return Ok(new CustomerDto
             {
@@ -224,11 +210,14 @@ namespace MonitoringPlatform.API.Controllers
             }
 
             var response = new BulkCreateCustomerResponseDto();
-            var validProviderIds = await _context.CloudProviders
-                .AsNoTracking()
-                .Where(p => p.IsEnabled)
+            var validProviderIds = (await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                p => p.IsEnabled))
                 .Select(p => p.Id)
-                .ToListAsync();
+                .ToHashSet();
+
+            var customersToUpsert = new List<(string Id, Customer Entity)>();
+            var linksToUpsert = new List<(string Id, CustomerCloudProvider Entity)>();
 
             foreach (var dto in request.Customers)
             {
@@ -256,7 +245,7 @@ namespace MonitoringPlatform.API.Controllers
                     UpdatedAt = now,
                 };
 
-                _context.Customers.Add(customer);
+                customersToUpsert.Add((customer.Id.ToString(), customer));
 
                 if (dto.CloudProviderIds?.Count > 0)
                 {
@@ -264,11 +253,13 @@ namespace MonitoringPlatform.API.Controllers
                     {
                         if (validProviderIds.Contains(providerId))
                         {
-                            _context.CustomerCloudProviders.Add(new CustomerCloudProvider
-                            {
-                                CustomerId = customer.Id,
-                                CloudProviderId = providerId,
-                            });
+                            linksToUpsert.Add((
+                                GetCustomerCloudProviderDocId(customer.Id, providerId),
+                                new CustomerCloudProvider
+                                {
+                                    CustomerId = customer.Id,
+                                    CloudProviderId = providerId,
+                                }));
                         }
                     }
                 }
@@ -276,7 +267,16 @@ namespace MonitoringPlatform.API.Controllers
                 response.ImportedCount++;
             }
 
-            await _context.SaveChangesAsync();
+            if (customersToUpsert.Count > 0)
+            {
+                await _store.UpsertBatchAsync(FirestoreCollections.Customers, customersToUpsert);
+            }
+
+            if (linksToUpsert.Count > 0)
+            {
+                await _store.UpsertBatchAsync(FirestoreCollections.CustomerCloudProviders, linksToUpsert);
+            }
+
             return Ok(response);
         }
 
@@ -288,12 +288,8 @@ namespace MonitoringPlatform.API.Controllers
                 return Unauthorized();
             }
 
-            var customer = await _context.Customers
-                .Where(c => c.TenantId == _currentUser.TenantId && c.Id == id)
-                .Include(c => c.CustomerCloudProviders)
-                .FirstOrDefaultAsync();
-
-            if (customer == null)
+            var customer = await _store.GetByIdAsync<Customer>(FirestoreCollections.Customers, id.ToString());
+            if (customer == null || customer.TenantId != _currentUser.TenantId)
             {
                 return NotFound();
             }
@@ -308,50 +304,51 @@ namespace MonitoringPlatform.API.Controllers
             customer.IsActive = request.IsActive;
             customer.UpdatedAt = DateTime.UtcNow;
 
+            await _store.UpsertAsync(FirestoreCollections.Customers, customer.Id.ToString(), customer);
+
             // Sync cloud providers
-            var existingProviderIds = customer.CustomerCloudProviders.Select(ccp => ccp.CloudProviderId).ToHashSet();
+            var existingLinks = await _store.QueryAsync<CustomerCloudProvider>(
+                FirestoreCollections.CustomerCloudProviders,
+                ccp => ccp.CustomerId == customer.Id);
+            var existingProviderIds = existingLinks.Select(ccp => ccp.CloudProviderId).ToHashSet();
             var requestedProviderIds = request.CloudProviderIds.Distinct().ToHashSet();
 
-            var validProviderIds = await _context.CloudProviders
-                .AsNoTracking()
-                .Where(p => p.IsEnabled)
+            var validProviderIds = (await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                p => p.IsEnabled))
                 .Select(p => p.Id)
-                .ToListAsync();
+                .ToHashSet();
 
             // Remove
-            foreach (var toRemove in customer.CustomerCloudProviders
-                .Where(ccp => !requestedProviderIds.Contains(ccp.CloudProviderId))
-                .ToList())
+            foreach (var toRemove in existingLinks.Where(ccp => !requestedProviderIds.Contains(ccp.CloudProviderId)))
             {
-                _context.CustomerCloudProviders.Remove(toRemove);
+                await _store.DeleteAsync(
+                    FirestoreCollections.CustomerCloudProviders,
+                    GetCustomerCloudProviderDocId(customer.Id, toRemove.CloudProviderId));
             }
 
             // Add new
+            var newLinks = new List<(string Id, CustomerCloudProvider Entity)>();
             foreach (var providerId in requestedProviderIds.Except(existingProviderIds))
             {
                 if (validProviderIds.Contains(providerId))
                 {
-                    _context.CustomerCloudProviders.Add(new CustomerCloudProvider
-                    {
-                        CustomerId = customer.Id,
-                        CloudProviderId = providerId,
-                    });
+                    newLinks.Add((
+                        GetCustomerCloudProviderDocId(customer.Id, providerId),
+                        new CustomerCloudProvider
+                        {
+                            CustomerId = customer.Id,
+                            CloudProviderId = providerId,
+                        }));
                 }
             }
 
-            await _context.SaveChangesAsync();
+            if (newLinks.Count > 0)
+            {
+                await _store.UpsertBatchAsync(FirestoreCollections.CustomerCloudProviders, newLinks);
+            }
 
-            var providers = await _context.CustomerCloudProviders
-                .AsNoTracking()
-                .Where(ccp => ccp.CustomerId == customer.Id)
-                .Include(ccp => ccp.CloudProvider)
-                .Select(ccp => new CloudProviderSummaryDto
-                {
-                    Id = ccp.CloudProvider.Id,
-                    Name = ccp.CloudProvider.Name,
-                    Slug = ccp.CloudProvider.Slug,
-                })
-                .ToListAsync();
+            var providers = await GetCustomerProvidersAsync(customer.Id);
 
             return Ok(new CustomerDto
             {
@@ -378,45 +375,53 @@ namespace MonitoringPlatform.API.Controllers
                 return Unauthorized();
             }
 
-            var customer = await _context.Customers
-                .Where(c => c.TenantId == _currentUser.TenantId && c.Id == id)
-                .FirstOrDefaultAsync();
-
-            if (customer == null)
+            var customer = await _store.GetByIdAsync<Customer>(FirestoreCollections.Customers, id.ToString());
+            if (customer == null || customer.TenantId != _currentUser.TenantId)
             {
                 return NotFound();
             }
 
-            _context.Customers.Remove(customer);
-            await _context.SaveChangesAsync();
+            var links = await _store.QueryAsync<CustomerCloudProvider>(
+                FirestoreCollections.CustomerCloudProviders,
+                ccp => ccp.CustomerId == id);
+            foreach (var link in links)
+            {
+                await _store.DeleteAsync(
+                    FirestoreCollections.CustomerCloudProviders,
+                    GetCustomerCloudProviderDocId(id, link.CloudProviderId));
+            }
+
+            await _store.DeleteAsync(FirestoreCollections.Customers, id.ToString());
 
             return NoContent();
         }
 
-        private static CustomerDto MapToDto(Customer customer)
+        private async Task<List<CloudProviderSummaryDto>> GetCustomerProvidersAsync(Guid customerId)
         {
-            return new CustomerDto
+            var links = await _store.QueryAsync<CustomerCloudProvider>(
+                FirestoreCollections.CustomerCloudProviders,
+                ccp => ccp.CustomerId == customerId);
+            if (links.Count == 0)
             {
-                Id = customer.Id,
-                CompanyName = customer.CompanyName,
-                ContactName = customer.ContactName,
-                ContactEmail = customer.ContactEmail,
-                ContactPhone = customer.ContactPhone,
-                CustomerType = customer.CustomerType,
-                Industry = customer.Industry,
-                Notes = customer.Notes,
-                IsActive = customer.IsActive,
-                CreatedAt = customer.CreatedAt,
-                UpdatedAt = customer.UpdatedAt,
-                CloudProviders = customer.CustomerCloudProviders
-                    .Select(ccp => new CloudProviderSummaryDto
-                    {
-                        Id = ccp.CloudProvider.Id,
-                        Name = ccp.CloudProvider.Name,
-                        Slug = ccp.CloudProvider.Slug,
-                    })
-                    .ToList(),
-            };
+                return new List<CloudProviderSummaryDto>();
+            }
+
+            var linkedIds = links.Select(l => l.CloudProviderId).ToHashSet();
+            var providers = await _store.QueryAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                p => linkedIds.Contains(p.Id));
+
+            return providers
+                .Select(p => new CloudProviderSummaryDto
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    Slug = p.Slug,
+                })
+                .ToList();
         }
+
+        private static string GetCustomerCloudProviderDocId(Guid customerId, Guid cloudProviderId) =>
+            $"{customerId}_{cloudProviderId}";
     }
 }

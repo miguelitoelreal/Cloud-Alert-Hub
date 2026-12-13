@@ -3,7 +3,7 @@ using MonitoringPlatform.API.Hubs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 using System.Text.Json;
 
 namespace MonitoringPlatform.API.Services
@@ -12,16 +12,16 @@ namespace MonitoringPlatform.API.Services
     {
         private const string TenantGroupPrefix = "tenant-";
 
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
         private readonly IHubContext<MonitoringHub> _hubContext;
         private readonly ILogger<CloudStatusEventPublisher> _logger;
 
         public CloudStatusEventPublisher(
-            AppDbContext context,
+            IFirestoreStore store,
             IHubContext<MonitoringHub> hubContext,
             ILogger<CloudStatusEventPublisher> logger)
         {
-            _context = context;
+            _store = store;
             _hubContext = hubContext;
             _logger = logger;
         }
@@ -130,7 +130,7 @@ namespace MonitoringPlatform.API.Services
                 return;
             }
 
-            _context.CloudStatusEventLogs.Add(new CloudStatusEventLog
+            var log = new CloudStatusEventLog
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenantId,
@@ -140,9 +140,9 @@ namespace MonitoringPlatform.API.Services
                 PayloadJson = JsonSerializer.Serialize(new { tenantId, eventType, incidentId, providerId, occurredAt = DateTime.UtcNow }),
                 OccurredAt = DateTime.UtcNow,
                 CreatedAt = DateTime.UtcNow,
-            });
+            };
 
-            await _context.SaveChangesAsync(cancellationToken);
+            await _store.UpsertAsync(FirestoreCollections.CloudStatusEventLogs, log.Id.ToString(), log, cancellationToken);
         }
 
         private async Task BroadcastAsync(string methodName, object payload, CancellationToken cancellationToken)

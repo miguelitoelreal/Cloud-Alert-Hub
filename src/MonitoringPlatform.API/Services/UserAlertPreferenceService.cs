@@ -2,22 +2,21 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
     public class UserAlertPreferenceService
     {
-        private readonly AppDbContext _dbContext;
+        private readonly IFirestoreStore _store;
         private readonly ICurrentUserContext _currentUser;
 
-        public UserAlertPreferenceService(AppDbContext dbContext, ICurrentUserContext currentUser)
+        public UserAlertPreferenceService(IFirestoreStore store, ICurrentUserContext currentUser)
         {
-            _dbContext = dbContext;
+            _store = store;
             _currentUser = currentUser;
         }
 
@@ -26,9 +25,10 @@ namespace MonitoringPlatform.API.Services
             try
             {
                 Console.WriteLine($"[UserAlertPreferenceService] GetMyPreferencesAsync - UserId: {_currentUser.UserId}, TenantId: {_currentUser.TenantId}");
-                var pref = await _dbContext.UserAlertPreferences
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(p => p.UserId == _currentUser.UserId, cancellationToken);
+                var pref = (await _store.QueryAsync<UserAlertPreference>(
+                    FirestoreCollections.UserAlertPreferences,
+                    p => p.UserId == _currentUser.UserId,
+                    cancellationToken)).FirstOrDefault();
 
                 if (pref == null)
                 {
@@ -93,8 +93,10 @@ namespace MonitoringPlatform.API.Services
 
         public async Task UpdateMyPreferencesAsync(UserAlertPreferenceDto dto, CancellationToken cancellationToken = default)
         {
-            var pref = await _dbContext.UserAlertPreferences
-                .FirstOrDefaultAsync(p => p.UserId == _currentUser.UserId, cancellationToken);
+            var pref = (await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => p.UserId == _currentUser.UserId,
+                cancellationToken)).FirstOrDefault();
 
             if (pref == null)
             {
@@ -105,7 +107,6 @@ namespace MonitoringPlatform.API.Services
                     TenantId = _currentUser.TenantId,
                     CreatedAt = DateTime.UtcNow,
                 };
-                _dbContext.UserAlertPreferences.Add(pref);
             }
 
             pref.EmailEnabled = dto.EmailEnabled;
@@ -152,16 +153,18 @@ namespace MonitoringPlatform.API.Services
             pref.CustomTenantColor = dto.CustomTenantColor;
             pref.UpdatedAt = DateTime.UtcNow;
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _store.UpsertAsync(FirestoreCollections.UserAlertPreferences, pref.Id.ToString(), pref, cancellationToken);
         }
 
         public async Task EnsureDefaultPreferencesAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken = default)
         {
-            var exists = await _dbContext.UserAlertPreferences
-                .AnyAsync(p => p.UserId == userId, cancellationToken);
-            if (exists) return;
+            var existing = await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => p.UserId == userId,
+                cancellationToken);
+            if (existing.Count > 0) return;
 
-            _dbContext.UserAlertPreferences.Add(new UserAlertPreference
+            var defaultPref = new UserAlertPreference
             {
                 Id = Guid.NewGuid(),
                 UserId = userId,
@@ -203,9 +206,9 @@ namespace MonitoringPlatform.API.Services
                 Language = NotificationLanguage.Spanish,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow,
-            });
+            };
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _store.UpsertAsync(FirestoreCollections.UserAlertPreferences, defaultPref.Id.ToString(), defaultPref, cancellationToken);
         }
     }
 }

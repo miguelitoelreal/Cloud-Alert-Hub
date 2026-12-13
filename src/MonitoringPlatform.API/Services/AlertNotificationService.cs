@@ -3,20 +3,18 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MonitoringPlatform.Application.DTOs;
 using MonitoringPlatform.Application.Interfaces;
 using MonitoringPlatform.Domain.Entities;
 using MonitoringPlatform.Domain.Enums;
-using MonitoringPlatform.Infrastructure.Persistence;
-using MonitoringPlatform.Infrastructure.Persistence.Identity;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 
 namespace MonitoringPlatform.API.Services
 {
     public class AlertNotificationService : IAlertNotificationService
     {
-        private readonly AppDbContext _context;
+        private readonly IFirestoreStore _store;
         private readonly IAlertRuleRepository _ruleRepository;
         private readonly IAlertHistoryRepository _historyRepository;
         private readonly IEmailTemplateRenderer _templateRenderer;
@@ -24,14 +22,14 @@ namespace MonitoringPlatform.API.Services
         private readonly ILogger<AlertNotificationService> _logger;
 
         public AlertNotificationService(
-            AppDbContext context,
+            IFirestoreStore store,
             IAlertRuleRepository ruleRepository,
             IAlertHistoryRepository historyRepository,
             IEmailTemplateRenderer templateRenderer,
             INotificationDispatcher dispatcher,
             ILogger<AlertNotificationService> logger)
         {
-            _context = context;
+            _store = store;
             _ruleRepository = ruleRepository;
             _historyRepository = historyRepository;
             _templateRenderer = templateRenderer;
@@ -102,7 +100,7 @@ namespace MonitoringPlatform.API.Services
 
         public async Task NotifyMonitorDownAsync(Guid monitorId, string monitorName, string monitorUrl, string? errorMessage, CancellationToken cancellationToken = default)
         {
-            var monitor = await _context.Monitors.AsNoTracking().FirstOrDefaultAsync(m => m.Id == monitorId, cancellationToken);
+            var monitor = await _store.GetByIdAsync<MonitoringPlatform.Domain.Entities.Monitor>(FirestoreCollections.Monitors, monitorId.ToString(), cancellationToken);
             if (monitor == null)
             {
                 _logger.LogWarning("Monitor {MonitorId} not found for alert", monitorId);
@@ -110,19 +108,21 @@ namespace MonitoringPlatform.API.Services
             }
 
             var tenantId = monitor.TenantId;
-            var tenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken);
+            var tenant = await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, tenantId.ToString(), cancellationToken);
             var tenantName = tenant?.Name ?? "MonitoringPlatform";
 
-            var users = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.TenantId == tenantId && u.EmailConfirmed)
-                .ToListAsync(cancellationToken);
+            var users = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => u.TenantId == tenantId && u.IsActive,
+                cancellationToken);
 
-            var userIds = users.Select(u => u.Id).ToList();
-            var preferences = await _context.UserAlertPreferences
-                .AsNoTracking()
-                .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled && p.MonitorDownAlerts)
-                .ToListAsync(cancellationToken);
+            var userIds = users.Select(u => u.Id).ToHashSet();
+            var preferences = await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => userIds.Contains(p.UserId) && p.EmailEnabled && p.MonitorDownAlerts,
+                cancellationToken);
+
+            var enrichedError = await EnrichWithCloudIncidentCauseAsync(errorMessage, cancellationToken);
 
             var nowUtc = DateTime.UtcNow;
             var sentEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -152,32 +152,139 @@ namespace MonitoringPlatform.API.Services
                         continue;
                     }
 
-                    var (subject, body) = await _templateRenderer.RenderMonitorDownAsync(pref, monitorName, monitorUrl, errorMessage, tenantName);
+                    var (subject, body) = await _templateRenderer.RenderMonitorDownAsync(pref, monitorName, monitorUrl, enrichedError, tenantName);
                     await _dispatcher.DispatchQuietAsync(email, subject, body, tenantId, AlertType.MonitorDown, pref.CooldownMinutes, pref.GroupSimilarIncidents, cancellationToken);
                     sentEmails.Add(email);
                 }
             }
+
+            await DispatchTenantWebhooksAsync(tenantId, monitorName, monitorUrl, enrichedError, cancellationToken);
+        }
+
+        private async Task<string?> EnrichWithCloudIncidentCauseAsync(string? errorMessage, CancellationToken cancellationToken)
+        {
+            var activeIncidents = await _store.QueryAsync<CloudIncident>(
+                FirestoreCollections.CloudIncidents,
+                i => i.IsActive,
+                cancellationToken);
+
+            var topIncident = activeIncidents
+                .OrderByDescending(i => i.Severity)
+                .ThenByDescending(i => i.LastUpdatedAt)
+                .FirstOrDefault();
+
+            if (topIncident is null)
+            {
+                return errorMessage;
+            }
+
+            var provider = await _store.GetByIdAsync<CloudProvider>(
+                FirestoreCollections.CloudProviders,
+                topIncident.CloudProviderId.ToString(),
+                cancellationToken);
+
+            var providerName = provider?.Name ?? "Proveedor cloud";
+            var location = !string.IsNullOrWhiteSpace(topIncident.Region) ? $" {topIncident.Region}" : string.Empty;
+            var baseMsg = string.IsNullOrWhiteSpace(errorMessage) ? "Endpoint caído" : errorMessage.Trim();
+            return $"{baseMsg} — probable causa: incidente activo en {providerName}{location} ({topIncident.Title})";
+        }
+
+        private async Task DispatchTenantWebhooksAsync(
+            Guid tenantId,
+            string monitorName,
+            string monitorUrl,
+            string? enrichedError,
+            CancellationToken cancellationToken)
+        {
+            var channels = await _store.QueryAsync<NotificationChannelConfig>(
+                FirestoreCollections.NotificationChannelConfigs,
+                c => c.TenantId == tenantId
+                     && c.IsEnabled
+                     && !c.IsDeleted
+                     && c.ChannelType != NotificationChannelType.Email,
+                cancellationToken);
+
+            var urls = channels
+                .Select(c => ExtractWebhookUrl(c.ConfigJson))
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Select(u => u!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (urls.Count == 0)
+            {
+                return;
+            }
+
+            var message = $"{monitorName} ({monitorUrl}) cayó: {enrichedError ?? "Sin respuesta"}";
+            var payload = new
+            {
+                monitor = monitorName,
+                url = monitorUrl,
+                message,
+                timestamp = DateTime.UtcNow,
+            };
+
+            foreach (var url in urls)
+            {
+                await _dispatcher.DispatchWebhookAsync(url, payload, tenantId, AlertType.MonitorDown, cancellationToken);
+            }
+        }
+
+        private static string? ExtractWebhookUrl(string? configJson)
+        {
+            if (string.IsNullOrWhiteSpace(configJson))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(configJson);
+                if (doc.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
+                {
+                    return null;
+                }
+
+                foreach (var prop in new[] { "webhookUrl", "url", "endpoint" })
+                {
+                    if (doc.RootElement.TryGetProperty(prop, out var val) && val.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        var url = val.GetString();
+                        if (!string.IsNullOrWhiteSpace(url))
+                        {
+                            return url.Trim();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore malformed channel config JSON
+            }
+
+            return null;
         }
 
         public async Task NotifyMonitorRecoveredAsync(Guid monitorId, string monitorName, string monitorUrl, CancellationToken cancellationToken = default)
         {
-            var monitor = await _context.Monitors.AsNoTracking().FirstOrDefaultAsync(m => m.Id == monitorId, cancellationToken);
+            var monitor = await _store.GetByIdAsync<MonitoringPlatform.Domain.Entities.Monitor>(FirestoreCollections.Monitors, monitorId.ToString(), cancellationToken);
             if (monitor == null) return;
 
             var tenantId = monitor.TenantId;
-            var tenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken);
+            var tenant = await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, tenantId.ToString(), cancellationToken);
             var tenantName = tenant?.Name ?? "MonitoringPlatform";
 
-            var users = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.TenantId == tenantId && u.EmailConfirmed)
-                .ToListAsync(cancellationToken);
+            var users = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => u.TenantId == tenantId && u.IsActive,
+                cancellationToken);
 
-            var userIds = users.Select(u => u.Id).ToList();
-            var preferences = await _context.UserAlertPreferences
-                .AsNoTracking()
-                .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled && p.MonitorRecoveredAlerts)
-                .ToListAsync(cancellationToken);
+            var userIds = users.Select(u => u.Id).ToHashSet();
+            var preferences = await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => userIds.Contains(p.UserId) && p.EmailEnabled && p.MonitorRecoveredAlerts,
+                cancellationToken);
 
             var nowUtc = DateTime.UtcNow;
             var sentEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -207,23 +314,23 @@ namespace MonitoringPlatform.API.Services
 
         public async Task NotifyHighLatencyAsync(Guid monitorId, string monitorName, string monitorUrl, long responseTimeMs, long thresholdMs, CancellationToken cancellationToken = default)
         {
-            var monitor = await _context.Monitors.AsNoTracking().FirstOrDefaultAsync(m => m.Id == monitorId, cancellationToken);
+            var monitor = await _store.GetByIdAsync<MonitoringPlatform.Domain.Entities.Monitor>(FirestoreCollections.Monitors, monitorId.ToString(), cancellationToken);
             if (monitor == null) return;
 
             var tenantId = monitor.TenantId;
-            var tenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken);
+            var tenant = await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, tenantId.ToString(), cancellationToken);
             var tenantName = tenant?.Name ?? "MonitoringPlatform";
 
-            var users = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.TenantId == tenantId && u.EmailConfirmed)
-                .ToListAsync(cancellationToken);
+            var users = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => u.TenantId == tenantId && u.IsActive,
+                cancellationToken);
 
-            var userIds = users.Select(u => u.Id).ToList();
-            var preferences = await _context.UserAlertPreferences
-                .AsNoTracking()
-                .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled && p.HighLatencyAlerts)
-                .ToListAsync(cancellationToken);
+            var userIds = users.Select(u => u.Id).ToHashSet();
+            var preferences = await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => userIds.Contains(p.UserId) && p.EmailEnabled && p.HighLatencyAlerts,
+                cancellationToken);
 
             var nowUtc = DateTime.UtcNow;
             var sentEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -259,23 +366,23 @@ namespace MonitoringPlatform.API.Services
                     ? AlertType.CloudIncidentMajor
                     : AlertType.CloudIncidentMinor;
 
-            var tenants = await _context.Tenants.AsNoTracking().ToListAsync(cancellationToken);
+            var tenants = await _store.GetAllAsync<Tenant>(FirestoreCollections.Tenants, cancellationToken);
 
             foreach (var tenant in tenants)
             {
                 var tenantId = tenant.Id;
                 var tenantName = tenant.Name ?? "MonitoringPlatform";
 
-                var users = await _context.Users
-                    .AsNoTracking()
-                    .Where(u => u.TenantId == tenantId && u.EmailConfirmed)
-                    .ToListAsync(cancellationToken);
+                var users = await _store.QueryAsync<FirebaseUserRecord>(
+                    FirestoreCollections.Users,
+                    u => u.TenantId == tenantId && u.IsActive,
+                    cancellationToken);
 
-                var userIds = users.Select(u => u.Id).ToList();
-                var preferences = await _context.UserAlertPreferences
-                    .AsNoTracking()
-                    .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled)
-                    .ToListAsync(cancellationToken);
+                var userIds = users.Select(u => u.Id).ToHashSet();
+                var preferences = await _store.QueryAsync<UserAlertPreference>(
+                    FirestoreCollections.UserAlertPreferences,
+                    p => userIds.Contains(p.UserId) && p.EmailEnabled,
+                    cancellationToken);
 
                 var nowUtc = DateTime.UtcNow;
                 var sentEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -325,23 +432,23 @@ namespace MonitoringPlatform.API.Services
 
         public async Task NotifyCertificateExpiringAsync(Guid monitorId, string monitorName, string monitorUrl, int daysRemaining, CancellationToken cancellationToken = default)
         {
-            var monitor = await _context.Monitors.AsNoTracking().FirstOrDefaultAsync(m => m.Id == monitorId, cancellationToken);
+            var monitor = await _store.GetByIdAsync<MonitoringPlatform.Domain.Entities.Monitor>(FirestoreCollections.Monitors, monitorId.ToString(), cancellationToken);
             if (monitor == null) return;
 
             var tenantId = monitor.TenantId;
-            var tenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken);
+            var tenant = await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, tenantId.ToString(), cancellationToken);
             var tenantName = tenant?.Name ?? "MonitoringPlatform";
 
-            var users = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.TenantId == tenantId && u.EmailConfirmed)
-                .ToListAsync(cancellationToken);
+            var users = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => u.TenantId == tenantId && u.IsActive,
+                cancellationToken);
 
-            var userIds = users.Select(u => u.Id).ToList();
-            var preferences = await _context.UserAlertPreferences
-                .AsNoTracking()
-                .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled && p.CertificateExpiringAlerts)
-                .ToListAsync(cancellationToken);
+            var userIds = users.Select(u => u.Id).ToHashSet();
+            var preferences = await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => userIds.Contains(p.UserId) && p.EmailEnabled && p.CertificateExpiringAlerts,
+                cancellationToken);
 
             var nowUtc = DateTime.UtcNow;
             var sentEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -371,23 +478,23 @@ namespace MonitoringPlatform.API.Services
 
         public async Task NotifyCertificateExpiredAsync(Guid monitorId, string monitorName, string monitorUrl, CancellationToken cancellationToken = default)
         {
-            var monitor = await _context.Monitors.AsNoTracking().FirstOrDefaultAsync(m => m.Id == monitorId, cancellationToken);
+            var monitor = await _store.GetByIdAsync<MonitoringPlatform.Domain.Entities.Monitor>(FirestoreCollections.Monitors, monitorId.ToString(), cancellationToken);
             if (monitor == null) return;
 
             var tenantId = monitor.TenantId;
-            var tenant = await _context.Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tenantId, cancellationToken);
+            var tenant = await _store.GetByIdAsync<Tenant>(FirestoreCollections.Tenants, tenantId.ToString(), cancellationToken);
             var tenantName = tenant?.Name ?? "MonitoringPlatform";
 
-            var users = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.TenantId == tenantId && u.EmailConfirmed)
-                .ToListAsync(cancellationToken);
+            var users = await _store.QueryAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                u => u.TenantId == tenantId && u.IsActive,
+                cancellationToken);
 
-            var userIds = users.Select(u => u.Id).ToList();
-            var preferences = await _context.UserAlertPreferences
-                .AsNoTracking()
-                .Where(p => userIds.Contains(p.UserId) && p.EmailEnabled && p.CertificateExpiredAlerts)
-                .ToListAsync(cancellationToken);
+            var userIds = users.Select(u => u.Id).ToHashSet();
+            var preferences = await _store.QueryAsync<UserAlertPreference>(
+                FirestoreCollections.UserAlertPreferences,
+                p => userIds.Contains(p.UserId) && p.EmailEnabled && p.CertificateExpiredAlerts,
+                cancellationToken);
 
             var nowUtc = DateTime.UtcNow;
             var sentEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

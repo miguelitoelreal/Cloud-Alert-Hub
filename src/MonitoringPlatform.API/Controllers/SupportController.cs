@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MonitoringPlatform.API.Configurations;
 using MonitoringPlatform.Application.Interfaces;
-using MonitoringPlatform.Infrastructure.Persistence;
+using MonitoringPlatform.Domain.Entities;
+using MonitoringPlatform.Infrastructure.Persistence.Firebase;
 using System.Text;
 using System.Text.Json;
 
@@ -18,7 +18,7 @@ public class SupportController : ControllerBase
     private readonly ILogger<SupportController> _logger;
     private readonly IEmailService _emailService;
     private readonly ICurrentUserContext _currentUserContext;
-    private readonly AppDbContext _dbContext;
+    private readonly IFirestoreStore _store;
 
     public SupportController(
         IHttpClientFactory httpClientFactory,
@@ -26,14 +26,14 @@ public class SupportController : ControllerBase
         ILogger<SupportController> logger,
         IEmailService emailService,
         ICurrentUserContext currentUserContext,
-        AppDbContext dbContext)
+        IFirestoreStore store)
     {
         _httpClient = httpClientFactory.CreateClient();
         _configuration = configuration;
         _logger = logger;
         _emailService = emailService;
         _currentUserContext = currentUserContext;
-        _dbContext = dbContext;
+        _store = store;
     }
 
     public class ChatRequest
@@ -211,10 +211,9 @@ ESTILO:
     {
         try
         {
-            var user = await _dbContext.Users
-                .Include(u => u.Tenant)
-                .AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == _currentUserContext.UserId);
+            var user = await _store.GetByIdAsync<FirebaseUserRecord>(
+                FirestoreCollections.Users,
+                _currentUserContext.UserId.ToString());
 
             if (user == null)
             {
@@ -225,6 +224,10 @@ ESTILO:
                     Message = "Usuario no encontrado."
                 });
             }
+
+            var tenant = await _store.GetByIdAsync<Tenant>(
+                FirestoreCollections.Tenants,
+                user.TenantId.ToString());
 
             var adminEmail = "miguelgarate397@gmail.com";
 
@@ -254,7 +257,7 @@ ESTILO:
                 <h3>Información del Usuario</h3>
                 <p><strong>Nombre:</strong> {user.FullName}</p>
                 <p><strong>Email:</strong> {user.Email}</p>
-                <p><strong>Tenant:</strong> {user.Tenant?.Name ?? "N/A"}</p>
+                <p><strong>Tenant:</strong> {tenant?.Name ?? "N/A"}</p>
                 <p><strong>Fecha:</strong> {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC</p>
             </div>
             <div class='message-box'>
