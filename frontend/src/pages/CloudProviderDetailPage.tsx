@@ -221,46 +221,38 @@ export function CloudProviderDetailPage() {
   return (
     <div className="space-y-6">
       {/* ===== HERO ===== */}
-      <div className="relative overflow-hidden rounded-3xl border border-slate-200/60 bg-gradient-to-br from-white via-slate-50/50 to-slate-100/60 p-6 shadow-sm backdrop-blur-sm dark:border-slate-800/60 dark:from-slate-900 dark:via-slate-900/90 dark:to-slate-950 sm:p-8">
-        <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 opacity-80" />
-        <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-blue-500/5 blur-3xl dark:bg-blue-500/10" />
-        <div className="absolute -bottom-20 -left-20 h-64 w-64 rounded-full bg-emerald-500/5 blur-3xl dark:bg-emerald-500/10" />
-
-        <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="rounded-lg border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-5">
             <div className="relative shrink-0">
               {detail.provider.logoUrl ? (
-                <img src={detail.provider.logoUrl} alt={detail.provider.name} className="h-20 w-20 rounded-2xl border border-slate-200/80 bg-white object-contain p-2.5 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:h-24 sm:w-24" />
+                <img src={detail.provider.logoUrl} alt={detail.provider.name} className="h-16 w-16 rounded-lg border border-slate-200 bg-white object-contain p-2 dark:border-slate-700 dark:bg-slate-800 sm:h-20 sm:w-20" />
               ) : (
-                <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 text-3xl font-bold text-slate-500 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 sm:h-24 sm:w-24">
+                <div className="flex h-16 w-16 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-2xl font-bold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 sm:h-20 sm:w-20">
                   {detail.provider.name.charAt(0)}
                 </div>
               )}
-              <span className={`absolute -bottom-1 -right-1 h-5 w-5 rounded-full border-2 border-white shadow-sm dark:border-slate-900 ${isOperational ? "bg-emerald-500" : "bg-rose-500"}`}>
-                {!isOperational && <span className="absolute inset-0 inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />}
-              </span>
+              <span className={`absolute -bottom-1 -right-1 h-4 w-4 rounded-full border-2 border-white dark:border-slate-900 ${isOperational ? "bg-emerald-500" : "bg-rose-500"}`} />
             </div>
             <div className="min-w-0">
-              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{detail.provider.name}</h1>
-              <div className="mt-3 flex flex-wrap items-center gap-2.5">
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${isOperational ? "border-emerald-200/60 bg-emerald-50 text-emerald-700 dark:border-emerald-800/40 dark:bg-emerald-500/10 dark:text-emerald-400" : "border-rose-200/60 bg-rose-50 text-rose-700 dark:border-rose-800/40 dark:bg-rose-500/10 dark:text-rose-400"}`}>
-                  <span className={`h-2 w-2 rounded-full ${isOperational ? "bg-emerald-500" : "bg-rose-500 animate-pulse"}`} />
+              <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{detail.provider.name}</h1>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <span className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${isOperational ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/40 dark:bg-emerald-500/10 dark:text-emerald-400" : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/40 dark:bg-rose-500/10 dark:text-rose-400"}`}>
+                  <span className={`h-2 w-2 rounded-full ${isOperational ? "bg-emerald-500" : "bg-rose-500"}`} />
                   {isOperational ? "Operativo" : `${detail.provider.activeIncidents} incidente${detail.provider.activeIncidents > 1 ? "s" : ""} activo${detail.provider.activeIncidents > 1 ? "s" : ""}`}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" /></svg>
-                  Uptime: {uptime}%
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  Uptime {uptime}%
                 </span>
                 {detail.provider.statusPageUrl && (
-                  <a href={detail.provider.statusPageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-500/10 dark:text-blue-400 dark:hover:bg-blue-500/20">
-                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 013 3.75v-1.5m0 9c0 .966.392 1.841 1.028 2.475l.675.675M9 12.75l-2.25 2.25M9 12.75l2.25-2.25M9 12.75V9.75m3 3v3m0 0l2.25 2.25m-2.25-2.25l2.25-2.25M15 12.75V9.75m0 0c0-.966-.392-1.841-1.028-2.475l-.675-.675M15 12.75l-2.25 2.25m2.25-2.25l-2.25-2.25" /></svg>
+                  <a href={detail.provider.statusPageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-400 dark:hover:bg-blue-500/20">
                     Fuente oficial
                   </a>
                 )}
               </div>
             </div>
           </div>
-          <button type="button" onClick={() => navigate(-1)} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm backdrop-blur-sm transition-all hover:-translate-y-px hover:bg-white hover:shadow dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800">
+          <button type="button" onClick={() => navigate(-1)} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5L3 12m0 0l7.5-7.5M3 12h18" /></svg>
             Volver
           </button>
@@ -269,37 +261,19 @@ export function CloudProviderDetailPage() {
 
       {/* ===== STATS ===== */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <div className="group relative overflow-hidden rounded-3xl border border-slate-200/60 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800/60 dark:bg-slate-950/80 sm:p-7">
-          <div className="absolute right-4 top-4 rounded-2xl bg-amber-50 p-3 transition-transform group-hover:scale-110 dark:bg-amber-500/10">
-            <svg className="h-6 w-6 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" /></svg>
-          </div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Total incidentes</p>
-          <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">{totalIncidentes}</p>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div className="h-full w-3/4 rounded-full bg-amber-400" />
-          </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total de incidentes</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{totalIncidentes}</p>
         </div>
 
-        <div className="group relative overflow-hidden rounded-3xl border border-slate-200/60 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800/60 dark:bg-slate-950/80 sm:p-7">
-          <div className="absolute right-4 top-4 rounded-2xl bg-violet-50 p-3 transition-transform group-hover:scale-110 dark:bg-violet-500/10">
-            <svg className="h-6 w-6 text-violet-600 dark:text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-          </div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">MTTR promedio</p>
-          <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">{mttr}m</p>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div className="h-full w-1/2 rounded-full bg-violet-400" />
-          </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">MTTR promedio</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{mttr}m</p>
         </div>
 
-        <div className="group relative overflow-hidden rounded-3xl border border-slate-200/60 bg-white p-6 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800/60 dark:bg-slate-950/80 sm:p-7">
-          <div className="absolute right-4 top-4 rounded-2xl bg-emerald-50 p-3 transition-transform group-hover:scale-110 dark:bg-emerald-500/10">
-            <svg className="h-6 w-6 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M11.35 3.836c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15a2.25 2.25 0 012.25 2.25v5.372c0 .43-.119.845-.343 1.196l-1.93 3.088a2.25 2.25 0 01-1.909 1.055H9.18a2.25 2.25 0 01-1.909-1.055l-1.93-3.088A2.25 2.25 0 014.5 10.372V5.25c0-1.24 1.01-2.25 2.25-2.25h1.5a2.251 2.251 0 012.15 1.586m5.8 0c.065.21.1.433.1.664v5.372c0 .43-.119.845-.343 1.196l-1.93 3.088a2.25 2.25 0 01-1.909 1.055H9.18a2.25 2.25 0 01-1.909-1.055l-1.93-3.088A2.25 2.25 0 014.5 10.372V5.25c0-1.24 1.01-2.25 2.25-2.25h1.5a2.251 2.251 0 012.15 1.586z" /></svg>
-          </div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">Servicios afectados</p>
-          <p className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">{serviciosAfectados}</p>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-            <div className="h-full rounded-full bg-emerald-400" style={{ width: `${Math.min(serviciosAfectados * 20, 100)}%` }} />
-          </div>
+        <div className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Servicios afectados</p>
+          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">{serviciosAfectados}</p>
         </div>
       </div>
 

@@ -29,13 +29,8 @@ export function AuthLayout() {
 
             <div className="flex items-center gap-3">
               <CloudAlertLogo className="h-9 w-9" />
-              <div>
-                <div className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-                  Cloud Alert Hub
-                </div>
-                <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500">
-                  Observabilidad Cloud
-                </div>
+              <div className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+                Cloud Alert Hub
               </div>
             </div>
 
@@ -48,24 +43,19 @@ export function AuthLayout() {
               </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <ul className="space-y-2.5 border-t border-zinc-200 pt-5 text-sm text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
               {[
                 "Centro de Monitoreo con estado operativo",
                 "Actualizaciones en vivo con SignalR",
                 "Proveedores cloud personalizados",
                 "Timeline de incidentes con traducción",
               ].map((item) => (
-                <div
-                  key={item}
-                  className="flex items-start gap-3 rounded-lg border border-zinc-200 bg-white p-3.5 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-                >
-                  <div className="mt-0.5 inline-flex rounded bg-blue-600/10 p-1 dark:bg-blue-500/15">
-                    <IconCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  </div>
+                <li key={item} className="flex items-center gap-2.5">
+                  <IconCheck className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
                   <span>{item}</span>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
 
           {/* Right: Form */}
