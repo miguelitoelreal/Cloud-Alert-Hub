@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AuthCard } from "../components/AuthCard";
 import { useAuth } from "../hooks/useAuth";
-import { authService } from "../services/auth";
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -87,10 +86,7 @@ export function RegisterPage() {
         email: email.trim(),
         password,
       });
-      const session = await authService.getSession();
-      const isAdmin = session?.user?.roles?.includes("Admin") ?? false;
-      const target = isAdmin ? "/admin" : "/centro-estado-cloud";
-      navigate(target, { replace: true });
+      navigate("/centro-estado-cloud", { replace: true });
     } catch (submissionError) {
       const raw = submissionError instanceof Error ? submissionError.message : "";
       const msg = raw.toLowerCase();
