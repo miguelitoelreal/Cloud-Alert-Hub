@@ -85,9 +85,9 @@ const defs: UserAlertPreference = {
 };
 
 const Card = ({ title, desc, icon, children, right }: any) => (
-  <div className="overflow-hidden rounded-xl border border-slate-200/60 bg-white shadow-sm dark:border-slate-700/50 dark:bg-slate-900/80 backdrop-blur-sm transition-all hover:shadow-md">
-    <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/50 to-transparent px-5 py-4 dark:border-slate-800 dark:from-slate-800/30">
-      {icon && <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">{icon}</span>}
+  <div className="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex items-center gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+      {icon && <span className="flex h-7 w-7 items-center justify-center rounded-md bg-blue-500/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400">{icon}</span>}
       <div className="flex-1">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
         {desc && <p className="text-xs text-slate-500 dark:text-slate-400">{desc}</p>}
@@ -345,21 +345,20 @@ export function AlertsPage() {
           </div>
         )}
 
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50 to-white p-12 text-center shadow-lg dark:border-slate-700/50 dark:from-slate-900/50 dark:to-slate-800/50">
-          <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 via-transparent to-purple-500/5 dark:from-blue-500/10 dark:via-transparent dark:to-purple-500/10" />
-          <div className="relative mb-8 flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/10 to-blue-600/10 shadow-inner ring-1 ring-blue-500/20 dark:from-blue-500/20 dark:to-blue-600/20">
-            <svg className="h-12 w-12 text-blue-600 dark:text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+        <div className="rounded-lg border border-slate-200 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400">
+            <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
           </div>
-          <h2 className="relative mb-3 text-2xl font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="mb-2 text-xl font-semibold text-slate-900 dark:text-slate-100">
             Alertas por email desactivadas
           </h2>
-          <p className="relative mb-10 max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-            Recibe notificaciones instantáneas de monitores caídos, incidentes cloud, certificados SSL por expirar y más directamente en tu correo electrónico.
+          <p className="mx-auto mb-6 max-w-lg text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            Recibe notificaciones de monitores caídos, incidentes cloud y certificados SSL por expirar directamente en tu correo electrónico.
           </p>
           <button
             type="button"
             onClick={handleActivate}
-            className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-500"
+            className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-500"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
             Activar alertas por email

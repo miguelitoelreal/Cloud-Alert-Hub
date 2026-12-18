@@ -98,7 +98,6 @@ export function LoginPage() {
 
   return (
     <AuthCard
-      eyebrow="Acceso"
       title="Inicia sesión"
       description="Entra a tu entorno interno para gestionar monitores, revisar estado cloud e investigar incidentes desde el centro operativo."
       submitLabel="Entrar"

@@ -84,7 +84,7 @@ type AuthField = {
 };
 
 type AuthCardProps = {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
   submitLabel: string;
@@ -98,7 +98,6 @@ type AuthCardProps = {
 };
 
 export function AuthCard({
-  eyebrow,
   title,
   description,
   submitLabel,
@@ -115,17 +114,13 @@ export function AuthCard({
       {/* Mobile logo */}
       <div className="mb-8 flex items-center gap-3 lg:hidden">
         <CloudAlertLogo className="h-8 w-8" />
-        <div>
-          <div className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">Cloud Alert</div>
-          <div className="text-[10px] font-medium uppercase tracking-[0.15em] text-zinc-500">Hub</div>
+        <div className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+          Cloud Alert Hub
         </div>
       </div>
 
       <div className="rounded-lg border border-zinc-200 bg-white p-7 dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-          {eyebrow}
-        </div>
-        <h2 className="mt-2 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">{title}</h2>
+        <h2 className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">{title}</h2>
         <p className="mt-1.5 text-sm leading-6 text-zinc-500 dark:text-zinc-400">{description}</p>
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>

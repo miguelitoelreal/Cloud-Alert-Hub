@@ -112,7 +112,6 @@ export function RegisterPage() {
 
   return (
     <AuthCard
-      eyebrow="Nuevo acceso"
       title="Crea tu cuenta"
       description="Registra un acceso local para entrar a la plataforma y continuar hacia el centro de monitoreo protegido."
       submitLabel="Crear cuenta"

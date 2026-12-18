@@ -219,32 +219,29 @@ export function SupportPage() {
   };
 
   return (
-    <div className="flex flex-col bg-gradient-to-b from-slate-100 via-slate-50 to-white dark:from-slate-900 dark:via-slate-950 dark:to-slate-950">
+    <div className="flex flex-col bg-slate-50 dark:bg-slate-950">
       {/* Chat Messages */}
       <div ref={messagesContainerRef} className="flex-1 overflow-y-auto pb-40">
         <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
           {messages.length === 0 ? (
             <div className="flex min-h-[60vh] flex-col items-center justify-center text-center">
-              <div className="mb-8 animate-fade-in-up">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-500 to-cyan-500 shadow-lg shadow-emerald-500/30 animate-pulse">
-                  <svg className="h-8 w-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                  </svg>
-                </div>
+              <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-lg bg-blue-600 text-white">
+                <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                </svg>
               </div>
-              <h1 className="mb-3 text-2xl font-semibold text-slate-900 dark:text-white sm:text-3xl">
+              <h1 className="mb-2 text-2xl font-semibold text-slate-900 dark:text-white sm:text-3xl">
                 Asistente de Monitoreo Cloud
               </h1>
-              <p className="mb-8 text-slate-600 dark:text-slate-400 sm:text-lg">
-                Monitorea alertas, analiza incidentes y optimiza tu infraestructura cloud en tiempo real
+              <p className="mb-8 max-w-xl text-sm text-slate-600 dark:text-slate-400 sm:text-base">
+                Consulta el estado de tus monitores, incidentes activos y reglas de alerta desde una conversación.
               </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {quickSuggestions.map((suggestion, index) => (
+              <div className="grid w-full max-w-3xl grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {quickSuggestions.map((suggestion) => (
                   <button
                     key={suggestion}
                     onClick={() => handleQuickSuggestion(suggestion)}
-                    className="group rounded-lg border border-slate-300 dark:border-slate-700/50 bg-white dark:bg-slate-900/50 px-4 py-3 text-sm text-slate-700 dark:text-slate-300 transition-all duration-300 hover:border-emerald-500/50 hover:bg-gradient-to-r hover:from-emerald-500/10 hover:to-cyan-500/10 hover:text-emerald-700 dark:hover:text-white hover:shadow-lg hover:shadow-emerald-500/20"
-                    style={{ animationDelay: `${index * 100}ms` }}
+                    className="rounded-md border border-slate-300 bg-white px-4 py-3 text-left text-sm text-slate-700 transition-colors hover:border-blue-500 hover:bg-blue-50/50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-blue-500/60 dark:hover:bg-slate-800 dark:hover:text-white"
                   >
                     {suggestion}
                   </button>
@@ -270,10 +267,10 @@ export function SupportPage() {
                       </div>
                     )}
                     <div
-                      className={`rounded-2xl px-5 py-4 ${
+                      className={`rounded-lg px-4 py-3 ${
                         message.isUser
-                          ? "bg-gradient-to-r from-blue-600 to-blue-700 text-white"
-                          : "bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700"
+                          ? "bg-blue-600 text-white"
+                          : "border border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                       }`}
                     >
                       <div
@@ -310,9 +307,9 @@ export function SupportPage() {
       </div>
 
       {/* Input Area */}
-      <div className="fixed bottom-0 right-0 z-50 border-t border-slate-200 dark:border-slate-800/50 bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm px-4 py-4" style={{ left: `${sidebarWidth}px` }}>
+      <div className="fixed bottom-0 right-0 z-50 border-t border-slate-200 bg-white/95 px-4 py-3.5 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/95" style={{ left: `${sidebarWidth}px` }}>
         <div className="mx-auto max-w-4xl">
-          <div className="relative flex items-center gap-3 rounded-2xl border border-slate-300 dark:border-slate-700/50 bg-slate-50 dark:bg-slate-900/50 px-5 py-4 shadow-lg shadow-emerald-500/10 focus-within:border-emerald-500/50 focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all duration-300">
+          <div className="relative flex items-center gap-3 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 transition-colors focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-900">
             <textarea
               ref={textareaRef}
               value={inputText}
@@ -326,7 +323,7 @@ export function SupportPage() {
             <button
               onClick={handleSendMessage}
               disabled={!inputText.trim() || isTyping}
-              className="flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-cyan-600 px-4 py-2 text-sm font-medium text-white transition-all duration-300 hover:from-emerald-500 hover:to-cyan-500 hover:shadow-lg hover:shadow-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50 sm:px-5 sm:py-2.5 sm:text-base"
+              className="flex shrink-0 items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isTyping ? (
                 <svg className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24">
